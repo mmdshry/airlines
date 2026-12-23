@@ -1,0 +1,102 @@
+name: CI & Deploy (airlinex.ir)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-airlinex-main
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: Test & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_sqlite, pdo_mysql, bcmath, gd, redis, zip
+          coverage: none
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare environment file
+        run: |
+          cp .env.example .env
+          php artisan key:generate --force
+
+      - name: Install frontend dependencies and build assets
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run test suite
+        run: php artisan test
+
+  deploy:
+    name: Deploy to airlinex.ir
+    needs: ci
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Deploy over native SSH
+        shell: bash
+        env:
+          AIRLINEX_HOST: ${{ secrets.AIRLINEX_HOST }}
+          AIRLINEX_PORT: ${{ secrets.AIRLINEX_PORT }}
+          AIRLINEX_USER: ${{ secrets.AIRLINEX_USER }}
+          AIRLINEX_SSH_KEY: ${{ secrets.AIRLINEX_SSH_KEY }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${AIRLINEX_HOST}" || -z "${AIRLINEX_PORT}" || -z "${AIRLINEX_USER}" || -z "${AIRLINEX_SSH_KEY}" ]]; then
+            echo "::error::Missing one or more required deployment secrets (AIRLINEX_HOST, AIRLINEX_PORT, AIRLINEX_USER, AIRLINEX_SSH_KEY)." >&2
+            exit 1
+          fi
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+
+          printf '%s\n' "${AIRLINEX_SSH_KEY}" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          ssh-keyscan -p "${AIRLINEX_PORT}" "${AIRLINEX_HOST}" >> ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+          if [[ ! -s ~/.ssh/known_hosts ]]; then
+            echo "::error::Failed to retrieve SSH host key for ${AIRLINEX_HOST}:${AIRLINEX_PORT}." >&2
+            exit 1
+          fi
+
+          ssh -i ~/.ssh/deploy_key \
+            -p "${AIRLINEX_PORT}" \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=10 \
+            -o StrictHostKeyChecking=yes \
+            "${AIRLINEX_USER}@${AIRLINEX_HOST}" \
+            "bash /home/airlinex/app/deploy/server-deploy.sh"

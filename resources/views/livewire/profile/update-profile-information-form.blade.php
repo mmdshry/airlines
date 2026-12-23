@@ -11,18 +11,12 @@ new class extends Component
     public string $name = '';
     public string $email = '';
 
-    /**
-     * Mount the component.
-     */
     public function mount(): void
     {
         $this->name = Auth::user()->name;
         $this->email = Auth::user()->email;
     }
 
-    /**
-     * Update the profile information for the currently authenticated user.
-     */
     public function updateProfileInformation(): void
     {
         $user = Auth::user();
@@ -41,11 +35,9 @@ new class extends Component
         $user->save();
 
         $this->dispatch('profile-updated', name: $user->name);
+        $this->dispatch('game-toast', type: 'success', message: 'اطلاعات پروفایل با موفقیت ذخیره شد.');
     }
 
-    /**
-     * Send an email verification notification to the current user.
-     */
     public function sendVerification(): void
     {
         $user = Auth::user();
@@ -59,57 +51,67 @@ new class extends Component
         $user->sendEmailVerificationNotification();
 
         Session::flash('status', 'verification-link-sent');
+        $this->dispatch('game-toast', type: 'success', message: 'لینک تأیید ایمیل ارسال شد.');
     }
 }; ?>
 
-<section>
+<section class="space-y-5">
     <header>
-        <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">
-            {{ __('Profile Information') }}
-        </h2>
-
-        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
-            {{ __("Update your account's profile information and email address.") }}
+        <h3 class="text-lg font-black text-base-content">اطلاعات پروفایل</h3>
+        <p class="mt-1 text-xs sm:text-sm text-base-content/70">
+            نام نمایشی و آدرس ایمیل حساب فرماندهی خود را ویرایش کنید.
         </p>
     </header>
 
-    <form wire:submit="updateProfileInformation" class="mt-6 space-y-6">
+    <form wire:submit="updateProfileInformation" novalidate class="space-y-4 max-w-xl">
         <div>
-            <x-input-label for="name" :value="__('Name')" />
-            <x-text-input wire:model="name" id="name" name="name" type="text" class="mt-1 block w-full" required autofocus autocomplete="name" />
-            <x-input-error class="mt-2" :messages="$errors->get('name')" />
+            <label for="profile_name" class="form-label">نام نمایشی</label>
+            <input wire:model="name" id="profile_name" name="name" type="text" required autofocus autocomplete="name"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" />
+            <x-input-error :messages="$errors->get('name')" />
         </div>
 
         <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input wire:model="email" id="email" name="email" type="email" class="mt-1 block w-full" required autocomplete="username" />
-            <x-input-error class="mt-2" :messages="$errors->get('email')" />
+            <label for="profile_email" class="form-label">آدرس ایمیل</label>
+            <input wire:model="email" id="profile_email" name="email" type="email" required autocomplete="username"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" dir="ltr" />
+            <x-input-error :messages="$errors->get('email')" />
 
             @if (auth()->user() instanceof \Illuminate\Contracts\Auth\MustVerifyEmail && ! auth()->user()->hasVerifiedEmail())
-                <div>
-                    <p class="text-sm mt-2 text-gray-800 dark:text-gray-200">
-                        {{ __('Your email address is unverified.') }}
-
-                        <button wire:click.prevent="sendVerification" class="underline text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800">
-                            {{ __('Click here to re-send the verification email.') }}
-                        </button>
-                    </p>
+                <div class="mt-3 p-3 rounded-xl bg-base-200 text-xs text-base-content/80 space-y-2">
+                    <p>آدرس ایمیل شما هنوز تأیید نشده است.</p>
+                    <button type="button" wire:click.prevent="sendVerification" class="btn btn-xs btn-outline">
+                        ارسال مجدد لینک تأیید ایمیل
+                    </button>
 
                     @if (session('status') === 'verification-link-sent')
-                        <p class="mt-2 font-medium text-sm text-green-600 dark:text-green-400">
-                            {{ __('A new verification link has been sent to your email address.') }}
+                        <p class="font-semibold text-emerald-700 dark:text-emerald-400">
+                            لینک تأیید جدید به ایمیل شما ارسال شد.
                         </p>
                     @endif
                 </div>
             @endif
         </div>
 
-        <div class="flex items-center gap-4">
-            <x-primary-button>{{ __('Save') }}</x-primary-button>
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+            <button type="submit" wire:loading.attr="disabled" wire:target="updateProfileInformation"
+                    class="btn btn-warning text-slate-950 font-black min-h-[44px] px-6">
+                <span wire:loading.remove wire:target="updateProfileInformation">ذخیره تغییرات</span>
+                <span wire:loading wire:target="updateProfileInformation" class="inline-flex items-center gap-2">
+                    <span class="loading loading-spinner loading-xs"></span>
+                    در حال ذخیره...
+                </span>
+            </button>
 
-            <x-action-message class="me-3" on="profile-updated">
-                {{ __('Saved.') }}
-            </x-action-message>
+            <span x-data="{ shown: false, timeout: null }"
+                  x-init="@this.on('profile-updated', () => { clearTimeout(timeout); shown = true; timeout = setTimeout(() => { shown = false }, 2500); })"
+                  x-show="shown"
+                  x-transition.opacity
+                  style="display: none;"
+                  class="text-xs font-bold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
+                <x-icon name="check" class="w-4 h-4" />
+                ذخیره شد.
+            </span>
         </div>
     </form>
 </section>

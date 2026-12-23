@@ -2,72 +2,106 @@
 
 namespace App\Models;
 
+use App\Enums\AiDifficultyEnum;
+use App\Enums\AiPersonaEnum;
+use Bavix\Wallet\Interfaces\Wallet;
+use Bavix\Wallet\Traits\HasWallet;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
-use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 
-class Airline extends Model
+class Airline extends Model implements Wallet
 {
-    use HasFactory;
+    use HasFactory, HasWallet;
 
-    public function user(): HasOneThrough
+    protected $guarded = [];
+
+    protected function casts(): array
     {
-        return $this->hasOneThrough(User::class,AirlineUser::class , 'id' , 'id' , 'id' , 'user_id');
+        return [
+            'is_ai' => 'boolean',
+            'ai_difficulty' => AiDifficultyEnum::class,
+            'ai_persona' => AiPersonaEnum::class,
+            'ai_memory' => 'array',
+            'reputation' => 'float',
+            'diplomatic_score' => 'float',
+            'loan_balance' => 'integer',
+            'net_worth_cached' => 'integer',
+            'rank_cached' => 'integer',
+            'elo_before' => 'integer',
+            'elo_after' => 'integer',
+            'elo_delta' => 'integer',
+            'is_bankrupt_grace' => 'boolean',
+            'grace_ends_at' => 'datetime',
+            'last_chat_read_at' => 'datetime',
+        ];
     }
 
-    public function airplanes(): HasManyThrough
+    public function gameMatch(): BelongsTo
     {
-        return $this->hasManyThrough(
-            Airplane::class,
-            AirlineAirplane::class,
-            'airline_id', // Foreign key on airline_airplanes table
-            'id',         // Foreign key on airplanes table
-            'id',         // Local key on airlines table
-            'airplane_id' // Local key on airline_airplanes table
-        );
+        return $this->belongsTo(GameMatch::class);
     }
 
-    public function airlineAirplanes(): HasMany
+    public function user(): BelongsTo
     {
-        return $this->hasMany(AirlineAirplane::class);
+        return $this->belongsTo(User::class);
     }
 
-    public function contracts(): HasMany
+    public function alliance(): BelongsTo
     {
-        return $this->hasMany(Contract::class);
+        return $this->belongsTo(Alliance::class);
     }
 
-    public function airlineAirport(): HasOne
+    public function homeAirport(): HasOne
     {
-        return $this->hasOne(AirlineAirport::class);
+        return $this->hasOne(MatchAirport::class, 'owner_airline_id');
     }
 
-    public function airport(): HasOneThrough
+    public function ownedAirplanes(): HasMany
     {
-        return $this->hasOneThrough(
-            Airport::class,
-            AirlineAirport::class,
-            'airline_id', // Foreign key on airline_airplanes table
-            'id',         // Foreign key on airplanes table
-            'id',         // Local key on airlines table
-            'airport_id' // Local key on airline_airplanes table
-        );
+        return $this->hasMany(AirlineAirplane::class, 'owner_airline_id');
     }
 
-    public function flights(): hasMany
+    public function operatedAirplanes(): HasMany
     {
-        return $this->hasMany(Flight::class, 'sender_id');
+        return $this->hasMany(AirlineAirplane::class, 'operator_airline_id');
     }
 
-    /**
-     * Get the airline associated with the user.
-     */
-    public function events(): HasMany
+    public function flightSchedules(): HasMany
     {
-        return $this->hasMany(Event::class);
+        return $this->hasMany(FlightSchedule::class);
+    }
+
+    public function flights(): HasMany
+    {
+        return $this->hasMany(Flight::class);
+    }
+
+    public function proposedContracts(): HasMany
+    {
+        return $this->hasMany(RouteContract::class, 'proposer_airline_id');
+    }
+
+    public function receivedContracts(): HasMany
+    {
+        return $this->hasMany(RouteContract::class, 'target_airline_id');
+    }
+
+    public function getLogoUrlAttribute(): string
+    {
+        return $this->logo ? asset($this->logo) : asset('img/airlines/Logo_IranAir2022.png');
+    }
+
+    public function aiBadgeLabel(): ?string
+    {
+        if (! $this->is_ai) {
+            return null;
+        }
+        $persona = $this->ai_persona?->labelFa() ?? 'هوش مصنوعی';
+        $diff = $this->ai_difficulty?->labelFa() ?? 'حرفه‌ای';
+
+        return "AI • {$persona} • {$diff}";
     }
 }

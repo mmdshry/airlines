@@ -4,61 +4,37 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasOne;
-use Illuminate\Database\Eloquent\Relations\HasOneThrough;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Airport extends Model
 {
     use HasFactory;
 
-    public function owner()
+    protected $guarded = [];
+
+    protected function casts(): array
     {
-        return $this->airline->user->name ?? 'N/A';
+        return [
+            'latitude' => 'float',
+            'longitude' => 'float',
+            'elevation_ft' => 'integer',
+            'runway_length_m' => 'integer',
+            'demand_weight' => 'float',
+        ];
     }
 
-    /**
-     * Get the flights that depart from this airport.
-     */
-    public function departures()
+    public function matchAirports(): HasMany
     {
-        return $this->hasMany(Flight::class, 'origin');
+        return $this->hasMany(MatchAirport::class);
     }
 
-    /**
-     * Get the flights that arrive at this airport.
-     */
-    public function arrivals()
+    public function isSouthernHemisphere(): bool
     {
-        return $this->hasMany(Flight::class, 'destination');
+        return $this->hemisphere === 'south' || $this->latitude < 0;
     }
 
-    public function airline(): HasOneThrough
+    public function isNorthernHemisphere(): bool
     {
-        return $this->hasOneThrough(
-            Airline::class,
-            AirlineAirport::class,
-            'airport_id', // Foreign key on airline_airplanes table
-            'id',         // Foreign key on airplanes table
-            'id',         // Local key on airlines table
-            'airline_id' // Local key on airline_airplanes table
-        );
-    }
-
-    /**
-     * Get all flights (departures and arrivals) for this airport.
-     */
-    public function flights()
-    {
-        // Retrieve both departures and arrivals
-        $departures = $this->departures()->get();
-        $arrivals = $this->arrivals()->get();
-
-        // Merge both collections
-        return $departures->merge($arrivals);
-    }
-
-    public function scopeActive($query)
-    {
-        return $query->whereHas('airline.user');
+        return ! $this->isSouthernHemisphere();
     }
 }

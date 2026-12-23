@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <rect width="120" height="120" rx="20" fill="#ffffff"/>
+  <circle cx="60" cy="48" r="30" fill="#003580"/>
+  <path d="M40 50 C48 34, 72 34, 82 44 C72 44, 66 50, 62 62 C55 56, 48 54, 40 50 Z" fill="#D4AF37"/>
+  <circle cx="58" cy="44" r="3" fill="#003580"/>
+  <text x="60" y="102" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="900" font-size="15" fill="#003580">EGYPTAIR</text>
+</svg>

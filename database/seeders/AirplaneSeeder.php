@@ -2,236 +2,75 @@
 
 namespace Database\Seeders;
 
-use App\Enums\AirplaneTypesEnum;
 use App\Models\Airplane;
 use Illuminate\Database\Seeder;
 
 class AirplaneSeeder extends Seeder
 {
-    /**
-     * Run the database seeds.
-     */
     public function run(): void
     {
-        $airplanes = [
-            // Commercial
-            [
-                'name'     => 'Boeing 737-700',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 149,
-                'lifespan' => 20,
-                'speed'    => 842,
-                'image'    => asset('img/airplanes/737-900er_white_split_scimitar_sm.png')
-            ],
-            [
-                'name'     => 'Boeing 757-200',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 200,
-                'lifespan' => 30,
-                'speed'    => 850,
-                'image'    => asset('img/airplanes/757-300_white_winglets_sm.png')
-            ],
-            [
-                'name'     => 'Boeing 767-300',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 218,
-                'lifespan' => 35,
-                'speed'    => 850,
-                'image'    => asset('img/airplanes/767-400_white.png')
-            ],
-            [
-                'name'     => 'Boeing 777-200ER',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 314,
-                'lifespan' => 40,
-                'speed'    => 905,
-                'image'    => asset('img/airplanes/777-9_white.png')
-            ],
-            [
-                'name'     => 'Boeing 787',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 242,
-                'lifespan' => 35,
-                'speed'    => 913,
-                'image'    => asset('img/airplanes/787-10_white_sm.png')
-            ],
-            [
-                'name'     => 'Boeing 747-400',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 416,
-                'lifespan' => 45,
-                'speed'    => 907,
-                'image'    => asset('img/airplanes/747-400_white.png')
-            ],
-            [
-                'name'     => 'Airbus A310neo',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 280,
-                'lifespan' => 20,
-                'speed'    => 840,
-                'image'    => asset('img/airplanes/A310-300_white.png')
-            ],
-            [
-                'name'     => 'Airbus A320neo',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 240,
-                'lifespan' => 25,
-                'speed'    => 828,
-                'image'    => asset('img/airplanes/A320_NEO_Pratt__Whitney_white_sm.png')
-            ],
-            [
-                'name'     => 'Airbus A330-900',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 260,
-                'lifespan' => 30,
-                'speed'    => 890,
-                'image'    => asset('img/airplanes/A330-900_NEO_white_sm.png')
-            ],
-            [
-                'name'     => 'Airbus A340-500',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 313,
-                'lifespan' => 35,
-                'speed'    => 910,
-                'image'    => asset('img/airplanes/A340-600_white_sm.png')
-            ],
-            [
-                'name'     => 'Airbus A350-900',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 440,
-                'lifespan' => 40,
-                'speed'    => 910,
-                'image'    => asset('img/airplanes/A350-1000_white.png')
-            ],
-            [
-                'name'     => 'Airbus A380-800',
-                'type'     => AirplaneTypesEnum::COMMERCIAL,
-                'capacity' => 555,
-                'lifespan' => 50,
-                'speed'    => 903,
-                'image'    => asset('img/airplanes/A380-800_white.png')
-            ],
-            [
-                'name'     => "BAe 146-200/Avro RJ85",
-                "type"     => AirplaneTypesEnum::COMMERCIAL,
-                "capacity" => 112,
-                "lifespan" => 25,
-                "speed"    => 750,
-                "image"    => asset("img/airplanes/BAe_146-200_Avro_RJ85_white.png")
-            ],
+        $path = database_path('data/aircraft_specs.json');
+        $specs = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
 
-            // Private Jet
-            [
-                'name'     => "Bombardier CRJ 1000",
-                "type"     => AirplaneTypesEnum::PRIVATE,
-                "capacity" => 100,
-                "lifespan" => 15,
-                "speed"    => 860,
-                "image"    => asset("img/airplanes/CRJ-1000_white.png")
-            ],
-            [
-                'name'     => "Bombardier Global 7500",
-                "type"     => AirplaneTypesEnum::PRIVATE,
-                "capacity" => 19,
-                "lifespan" => 15,
-                "speed"    => 945,
-                "image"    => asset("img/airplanes/Global_7500_white.png")
-            ],
-            [
-                'name'     => "Bombardier Global 5000",
-                "type"     => AirplaneTypesEnum::PRIVATE,
-                "capacity" => 14,
-                "lifespan" => 15,
-                "speed"    => 850,
-                "image"    => asset("img/airplanes/Global-5000_white.png")
-            ],
-            [
-                'name'     => "Gulfstream G650",
-                "type"     => AirplaneTypesEnum::PRIVATE,
-                "capacity" => 18,
-                "lifespan" => 15,
-                "speed"    => 982,
-                "image"    => asset("img/airplanes/Gulfstream_G650ER_white.png")
-            ],
-            [
-                'name'     => "Bombardier Learjet 45",
-                "type"     => AirplaneTypesEnum::PRIVATE,
-                "capacity" => 8,
-                "lifespan" => 15,
-                "speed"    => 835,
-                "image"    => asset("img/airplanes/Learjet-45-white.png")
-            ],
-            [
-                'name'     => "Cessna Citation X",
-                "type"     => AirplaneTypesEnum::PRIVATE,
-                "capacity" => 8,
-                "lifespan" => 15,
-                "speed"    => 951,
-                "image"    => asset("img/airplanes/Cessna_Citation_X_white.png")
-            ],
+        $validSlugs = [];
 
-            // Cargo
-            [
-                'name'     => "Boeing 737-800BCF",
-                "type"     => AirplaneTypesEnum::CARGO,
-                "capacity" => 22,
-                "lifespan" => 30,
-                "speed"    => 830,
-                "image"    => asset("img/airplanes/737-800BCF_white.png")
-            ],
-            [
-                'name'     => "Boeing 747-400F",
-                "type"     => AirplaneTypesEnum::CARGO,
-                "capacity" => 100,
-                "lifespan" => 40,
-                "speed"    => 907,
-                "image"    => asset("img/airplanes/747-400F_white_sm.png")
-            ],
-            [
-                'name'     => "Boeing 777F",
-                "type"     => AirplaneTypesEnum::CARGO,
-                "capacity" => 102,
-                "lifespan" => 40,
-                "speed"    => 905,
-                "image"    => asset("img/airplanes/777F_white_sm.png")
-            ],
-            [
-                'name'     => "Airbus A330-200F",
-                "type"     => AirplaneTypesEnum::CARGO,
-                "capacity" => 70,
-                "lifespan" => 30,
-                "speed"    => 890,
-                "image"    => asset("img/airplanes/A330-200F_PW_white.png")
-            ],
-            [
-                'name'     => "Airbus A350F",
-                "type"     => AirplaneTypesEnum::CARGO,
-                "capacity" => 80,
-                'lifespan' => 35,
-                'speed'    => 890,
-                'image'    => asset('img/airplanes/A350F_white.png')
-            ],
-            [
-                'name'     => "Boeing C-17",
-                "type"     => AirplaneTypesEnum::CARGO,
-                'capacity' => 77,
-                'lifespan' => 30,
-                'speed'    => 830,
-                'image'    => asset('img/airplanes/C-17_white.png')
-            ]
-        ];
+        foreach ($specs as $item) {
+            $validSlugs[] = $item['slug'];
 
-        foreach ($airplanes as $airplane) {
-            Airplane::create([
-                'name'       => $airplane['name'],
-                'type'       => $airplane['type']->value,
-                'image'      => $airplane['image'],
-                'speed'      => $airplane['speed'],
-                'capacity'   => $airplane['capacity'],
-                'lifespan'   => $airplane['lifespan'],
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            Airplane::updateOrCreate(
+                ['slug' => $item['slug']],
+                [
+                    'name' => $item['name'],
+                    'manufacturer' => $item['manufacturer'],
+                    'category' => $item['category'],
+                    'era' => $item['era'],
+                    'icon_class' => $item['icon_class'],
+                    'range_km' => (int) $item['range_km'],
+                    'speed_kmh' => (int) $item['speed_kmh'],
+                    'cruise_altitude_ft' => (int) $item['cruise_altitude_ft'],
+                    'base_seats' => (int) $item['base_seats'],
+                    'max_exit_seats' => (int) ($item['max_exit_seats'] ?? $item['base_seats']),
+                    'belly_cargo_kg' => 0, // Strict 2-mode separation
+                    'cargo_capacity_kg' => (int) $item['cargo_capacity_kg'],
+                    'oew_tons' => (float) ($item['oew_tons'] ?? 40.0),
+                    'mtow_tons' => (int) $item['mtow_tons'],
+                    'mlw_tons' => (float) ($item['mlw_tons'] ?? 60.0),
+                    'max_payload_kg' => (int) ($item['max_payload_kg'] ?? 18000),
+                    'max_fuel_kg' => (int) ($item['max_fuel_kg'] ?? 20000),
+                    'fuel_burn_kg_per_km' => (float) $item['fuel_burn_kg_per_km'],
+                    'min_runway_level' => (int) $item['min_runway_level'],
+                    'takeoff_runway_m' => (int) ($item['takeoff_runway_m'] ?? 2000),
+                    'landing_runway_m' => (int) ($item['landing_runway_m'] ?? 1500),
+                    'v_rotate_kts' => (int) ($item['v_rotate_kts'] ?? 145),
+                    'v_ref_kts' => (int) ($item['v_ref_kts'] ?? 135),
+                    'climb_fpm' => (int) ($item['climb_fpm'] ?? 2200),
+                    'descent_fpm' => (int) ($item['descent_fpm'] ?? 1800),
+                    'cruise_mach' => (float) ($item['cruise_mach'] ?? 0.785),
+                    'max_bank_deg' => (int) ($item['max_bank_deg'] ?? 25),
+                    'crew_pilots' => (int) ($item['crew_pilots'] ?? 2),
+                    'crew_cabin' => (int) ($item['crew_cabin'] ?? 4),
+                    'crew_cost_per_hour' => (int) ($item['crew_cost_per_hour'] ?? 1050),
+                    'comfort_rating' => (int) $item['comfort_rating'],
+                    'purchase_price' => (int) $item['purchase_price'],
+                    'maintenance_cost_per_hour' => (int) $item['maintenance_cost_per_hour'],
+                    'check_a_interval_fh' => (int) ($item['check_a_interval_fh'] ?? 500),
+                    'check_c_interval_fh' => (int) ($item['check_c_interval_fh'] ?? 6000),
+                    'turnaround_minutes' => (int) $item['turnaround_minutes'],
+                    'is_used_market_only' => (bool) $item['is_used_market_only'],
+                    'is_p2f_convertible' => (bool) ($item['is_p2f_convertible'] ?? false),
+                    'p2f_cargo_capacity_kg' => (int) ($item['p2f_cargo_capacity_kg'] ?? 0),
+                    'p2f_conversion_cost' => (int) ($item['p2f_conversion_cost'] ?? 0),
+                    'p2f_conversion_game_hours' => (int) ($item['p2f_conversion_game_hours'] ?? 0),
+                    'image' => $item['image'],
+                    'norebbo_image_url' => $item['norebbo_image_url'] ?? null,
+                    'norebbo_source_url' => $item['norebbo_source_url'] ?? null,
+                ]
+            );
         }
+
+        // Prune removed unrealistic/military slugs (e.g. airbus-a350-800, boeing-c-17) if re-seeding
+        Airplane::whereNotIn('slug', $validSlugs)
+            ->whereDoesntHave('airlineAirplanes')
+            ->delete();
     }
 }

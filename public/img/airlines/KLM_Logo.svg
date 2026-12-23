@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <rect width="120" height="120" rx="20" fill="#ffffff"/>
+  <path d="M42 44 L47 32 L54 39 L60 28 L66 39 L73 32 L78 44 Z" fill="#00A1DE"/>
+  <rect x="42" y="46" width="36" height="5" rx="2" fill="#00A1DE"/>
+  <text x="60" y="88" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="900" font-size="34" fill="#00A1DE">KLM</text>
+</svg>

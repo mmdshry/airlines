@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <rect width="120" height="120" rx="20" fill="#ffffff"/>
+  <rect x="14" y="16" width="92" height="64" rx="14" fill="#006564"/>
+  <path d="M30 62 C52 54, 72 36, 92 26 C78 46, 62 60, 44 68 C40 65, 34 63, 30 62 Z" fill="#ffffff"/>
+  <text x="60" y="102" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="900" font-size="12.5" fill="#006564">CATHAY PACIFIC</text>
+</svg>

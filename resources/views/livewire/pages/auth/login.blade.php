@@ -1,6 +1,8 @@
 <?php
 
 use App\Livewire\Forms\LoginForm;
+use App\Services\EmailVerificationOtpService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
@@ -9,63 +11,88 @@ new #[Layout('layouts.guest')] class extends Component
 {
     public LoginForm $form;
 
-    /**
-     * Handle an incoming authentication request.
-     */
     public function login(): void
     {
         $this->validate();
-
         $this->form->authenticate();
-
         Session::regenerate();
+
+        $user = Auth::user();
+
+        if ($user && ! $user->hasVerifiedEmail()) {
+            app(EmailVerificationOtpService::class)->ensureActiveCodeIssued($user, request()->ip());
+            $this->redirect(route('verification.notice', absolute: false), navigate: true);
+
+            return;
+        }
 
         $this->redirectIntended(default: route('dashboard', absolute: false), navigate: true);
     }
 }; ?>
 
-<div>
-    <!-- Session Status -->
-    <x-auth-session-status class="mb-4" :status="session('status')" />
+<div class="space-y-5">
+    <div>
+        <h2 class="text-xl font-black text-base-content">ورود به مرکز فرماندهی</h2>
+        @if (app()->environment(['local', 'testing']))
+            <p class="text-xs text-base-content/70 mt-1.5 leading-relaxed">
+                حساب‌های دمو آماده:
+                <code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]" dir="ltr">unshields@gmail.com</code>
+                یا
+                <code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]" dir="ltr">majid@gmail.com</code>
+                (رمز: <code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]" dir="ltr">123456789</code>)
+            </p>
+        @else
+            <p class="text-xs text-base-content/70 mt-1.5 leading-relaxed">
+                ایمیل و رمز عبور حساب فرماندهی خود را وارد کنید تا وارد اتاق عملیات شوید.
+            </p>
+        @endif
+    </div>
 
-    <form wire:submit="login">
-        <!-- Email Address -->
+    @if (session('status'))
+        <div role="status" class="alert alert-success text-xs font-medium py-2.5">
+            <x-icon name="check" class="w-4 h-4 shrink-0" />
+            <span>{{ session('status') }}</span>
+        </div>
+    @endif
+
+    <form wire:submit="login" novalidate class="space-y-4">
         <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input wire:model="form.email" id="email" class="block mt-1 w-full" type="email" name="email" required autofocus autocomplete="username" />
-            <x-input-error :messages="$errors->get('form.email')" class="mt-2" />
+            <label for="email" class="form-label">ایمیل</label>
+            <input wire:model="form.email" id="email" type="email" name="email" required autofocus autocomplete="username"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" dir="ltr" />
+            <x-input-error :messages="$errors->get('form.email')" />
         </div>
 
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
-
-            <x-text-input wire:model="form.password" id="password" class="block mt-1 w-full"
-                            type="password"
-                            name="password"
-                            required autocomplete="current-password" />
-
-            <x-input-error :messages="$errors->get('form.password')" class="mt-2" />
+        <div>
+            <label for="password" class="form-label">رمز عبور</label>
+            <input wire:model="form.password" id="password" type="password" name="password" required autocomplete="current-password"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" dir="ltr" />
+            <x-input-error :messages="$errors->get('form.password')" />
         </div>
 
-        <!-- Remember Me -->
-        <div class="block mt-4">
-            <label for="remember" class="inline-flex items-center">
-                <input wire:model="form.remember" id="remember" type="checkbox" class="rounded dark:bg-gray-900 border-gray-300 dark:border-gray-700 text-indigo-600 shadow-sm focus:ring-indigo-500 dark:focus:ring-indigo-600 dark:focus:ring-offset-gray-800" name="remember">
-                <span class="ms-2 text-sm text-gray-600 dark:text-gray-400">{{ __('Remember me') }}</span>
-            </label>
-        </div>
+        <label for="remember" class="flex items-center gap-2.5 cursor-pointer text-sm text-base-content/80 min-h-[36px]">
+            <input wire:model="form.remember" id="remember" type="checkbox" class="checkbox checkbox-warning checkbox-sm" />
+            <span>مرا به خاطر بسپار</span>
+        </label>
 
-        <div class="flex items-center justify-end mt-4">
+        <button type="submit" wire:loading.attr="disabled" wire:target="login"
+                class="btn btn-warning w-full text-slate-950 font-black min-h-[44px]">
+            <span wire:loading.remove wire:target="login">ورود به بازی</span>
+            <span wire:loading wire:target="login" class="inline-flex items-center gap-2">
+                <span class="loading loading-spinner loading-xs"></span>
+                در حال ورود...
+            </span>
+        </button>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs pt-3 border-t border-base-300">
+            <a href="{{ route('register') }}" wire:navigate class="font-semibold text-amber-700 dark:text-amber-400 hover:underline py-1">
+                حساب ندارید؟ ثبت‌نام کنید
+            </a>
             @if (Route::has('password.request'))
-                <a class="underline text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800" href="{{ route('password.request') }}" wire:navigate>
-                    {{ __('Forgot your password?') }}
+                <a href="{{ route('password.request') }}" wire:navigate class="text-base-content/70 hover:text-base-content hover:underline py-1">
+                    فراموشی رمز عبور
                 </a>
             @endif
-
-            <x-primary-button class="ms-3">
-                {{ __('Log in') }}
-            </x-primary-button>
         </div>
     </form>
 </div>

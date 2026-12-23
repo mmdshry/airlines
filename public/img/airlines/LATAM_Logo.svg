@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <rect width="120" height="120" rx="20" fill="#ffffff"/>
+  <path d="M22 48 L72 22 L84 44 L44 64 Z" fill="#E8114B"/>
+  <path d="M36 68 L88 42 L98 62 L52 84 Z" fill="#1B0088"/>
+  <text x="60" y="106" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="900" font-size="18" letter-spacing="1.5" fill="#1B0088">LATAM</text>
+</svg>

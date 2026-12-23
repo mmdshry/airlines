@@ -1,30 +1,30 @@
 {
     "name": "laravel/laravel",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
+    "description": "Airlines — Competitive Multiplayer Aviation Strategy Game built on Laravel 13, Livewire 4, Reverb, and MapLibre GL.",
+    "keywords": ["laravel", "airlines", "multiplayer", "strategy", "aviation", "livewire", "reverb"],
     "license": "MIT",
     "require": {
-        "php": "^8.2",
-        "bavix/laravel-wallet": "^11.3",
-        "irazasyed/telegram-bot-sdk": "^3.14",
-        "laravel/framework": "^11.9",
-        "laravel/sanctum": "^4.0",
-        "laravel/tinker": "^2.9",
-        "livewire/livewire": "^3.4",
-        "livewire/volt": "^1.0",
-        "morilog/jalali": "3.*",
-        "predis/predis": "^2.2"
+        "php": "^8.3",
+        "bavix/laravel-wallet": "^12.0",
+        "laravel/framework": "^13.0",
+        "laravel/reverb": "^1.15",
+        "laravel/sanctum": "^4.5",
+        "laravel/tinker": "^3.0",
+        "livewire/livewire": "^4.0",
+        "livewire/volt": "^1.11",
+        "morilog/jalali": "^3.5",
+        "predis/predis": "^3.8"
     },
     "require-dev": {
-        "fakerphp/faker": "^1.23",
-        "laravel/breeze": "^2.2",
-        "laravel/pint": "^1.13",
-        "laravel/sail": "^1.26",
+        "fakerphp/faker": "^1.24",
+        "laravel/breeze": "^2.4",
+        "laravel/pint": "^1.33",
+        "laravel/sail": "^1.72",
         "mockery/mockery": "^1.6",
-        "nunomaduro/collision": "^8.0",
-        "pestphp/pest": "^3.0",
-        "pestphp/pest-plugin-laravel": "^3.0"
+        "nunomaduro/collision": "^8.10",
+        "pestphp/pest": "^5.0",
+        "pestphp/pest-plugin-laravel": "^5.0"
     },
     "autoload": {
         "psr-4": {

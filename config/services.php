@@ -35,10 +35,10 @@ return [
         ],
     ],
 
-    'server' =>[
+    'server' => [
         'airplane_speed' => env('AIRPLANE_SPEED'),
         'ticket_rate' => env('TICKET_RATE'),
         'contract_rate' => env('CONTRACT_RATE'),
-    ]
+    ],
 
 ];

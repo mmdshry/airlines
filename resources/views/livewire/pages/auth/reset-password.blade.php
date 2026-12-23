@@ -18,19 +18,12 @@ new #[Layout('layouts.guest')] class extends Component
     public string $password = '';
     public string $password_confirmation = '';
 
-    /**
-     * Mount the component.
-     */
     public function mount(string $token): void
     {
         $this->token = $token;
-
         $this->email = request()->string('email');
     }
 
-    /**
-     * Reset the password for the given user.
-     */
     public function resetPassword(): void
     {
         $this->validate([
@@ -39,9 +32,6 @@ new #[Layout('layouts.guest')] class extends Component
             'password' => ['required', 'string', 'confirmed', Rules\Password::defaults()],
         ]);
 
-        // Here we will attempt to reset the user's password. If it is successful we
-        // will update the password on an actual user model and persist it to the
-        // database. Otherwise we will parse the error and return the response.
         $status = Password::reset(
             $this->only('email', 'password', 'password_confirmation', 'token'),
             function ($user) {
@@ -54,11 +44,9 @@ new #[Layout('layouts.guest')] class extends Component
             }
         );
 
-        // If the password was successfully reset, we will redirect the user back to
-        // the application's home authenticated view. If there is an error we can
-        // redirect them back to where they came from with their error message.
         if ($status != Password::PASSWORD_RESET) {
             $this->addError('email', __($status));
+            $this->dispatch('game-toast', type: 'error', message: __($status));
 
             return;
         }
@@ -69,37 +57,43 @@ new #[Layout('layouts.guest')] class extends Component
     }
 }; ?>
 
-<div>
-    <form wire:submit="resetPassword">
-        <!-- Email Address -->
+<div class="space-y-5">
+    <div>
+        <h2 class="text-xl font-black text-base-content">تنظیم رمز عبور جدید</h2>
+        <p class="text-xs text-base-content/70 mt-1.5 leading-relaxed">
+            رمز عبور جدید حساب فرماندهی خود را انتخاب و تأیید کنید.
+        </p>
+    </div>
+
+    <form wire:submit="resetPassword" novalidate class="space-y-4">
         <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input wire:model="email" id="email" class="block mt-1 w-full" type="email" name="email" required autofocus autocomplete="username" />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
+            <label for="email" class="form-label">ایمیل</label>
+            <input wire:model="email" id="email" type="email" name="email" required autofocus autocomplete="username"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" dir="ltr" />
+            <x-input-error :messages="$errors->get('email')" />
         </div>
 
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
-            <x-text-input wire:model="password" id="password" class="block mt-1 w-full" type="password" name="password" required autocomplete="new-password" />
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
+        <div>
+            <label for="password" class="form-label">رمز عبور جدید</label>
+            <input wire:model="password" id="password" type="password" name="password" required autocomplete="new-password"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" dir="ltr" />
+            <x-input-error :messages="$errors->get('password')" />
         </div>
 
-        <!-- Confirm Password -->
-        <div class="mt-4">
-            <x-input-label for="password_confirmation" :value="__('Confirm Password')" />
-
-            <x-text-input wire:model="password_confirmation" id="password_confirmation" class="block mt-1 w-full"
-                          type="password"
-                          name="password_confirmation" required autocomplete="new-password" />
-
-            <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
+        <div>
+            <label for="password_confirmation" class="form-label">تکرار رمز عبور جدید</label>
+            <input wire:model="password_confirmation" id="password_confirmation" type="password" name="password_confirmation" required autocomplete="new-password"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" dir="ltr" />
+            <x-input-error :messages="$errors->get('password_confirmation')" />
         </div>
 
-        <div class="flex items-center justify-end mt-4">
-            <x-primary-button>
-                {{ __('Reset Password') }}
-            </x-primary-button>
-        </div>
+        <button type="submit" wire:loading.attr="disabled" wire:target="resetPassword"
+                class="btn btn-warning w-full text-slate-950 font-black min-h-[44px]">
+            <span wire:loading.remove wire:target="resetPassword">ذخیره رمز عبور جدید</span>
+            <span wire:loading wire:target="resetPassword" class="inline-flex items-center gap-2">
+                <span class="loading loading-spinner loading-xs"></span>
+                در حال ثبت...
+            </span>
+        </button>
     </form>
 </div>

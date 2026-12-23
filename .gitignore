@@ -5,9 +5,16 @@
 /public/storage
 /storage/*.key
 /vendor
+bootstrap/cache/*.tmp
+bootstrap/cache/*.php
+database/database.sqlite
+database/*.sqlite*
 .env
 .env.backup
 .env.production
+.env.local
+.env.*.local
+!.env.example
 .phpactor.json
 .phpunit.result.cache
 Homestead.json
@@ -19,3 +26,5 @@ yarn-error.log
 /.idea
 /.vscode
 /.zed
+.DS_Store
+Thumbs.db

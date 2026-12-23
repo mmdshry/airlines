@@ -8,24 +8,19 @@ new #[Layout('layouts.guest')] class extends Component
 {
     public string $email = '';
 
-    /**
-     * Send a password reset link to the provided email address.
-     */
     public function sendPasswordResetLink(): void
     {
         $this->validate([
             'email' => ['required', 'string', 'email'],
         ]);
 
-        // We will send the password reset link to this user. Once we have attempted
-        // to send the link, we will examine the response then see the message we
-        // need to show to the user. Finally, we'll send out a proper response.
         $status = Password::sendResetLink(
             $this->only('email')
         );
 
         if ($status != Password::RESET_LINK_SENT) {
             $this->addError('email', __($status));
+            $this->dispatch('game-toast', type: 'error', message: __($status));
 
             return;
         }
@@ -33,29 +28,46 @@ new #[Layout('layouts.guest')] class extends Component
         $this->reset('email');
 
         session()->flash('status', __($status));
+        $this->dispatch('game-toast', type: 'success', message: __($status));
     }
 }; ?>
 
-<div>
-    <div class="mb-4 text-sm text-gray-600 dark:text-gray-400">
-        {{ __('Forgot your password? No problem. Just let us know your email address and we will email you a password reset link that will allow you to choose a new one.') }}
+<div class="space-y-5">
+    <div>
+        <h2 class="text-xl font-black text-base-content">بازیابی رمز عبور</h2>
+        <p class="text-xs text-base-content/70 mt-1.5 leading-relaxed">
+            رمز عبور خود را فراموش کرده‌اید؟ ایمیل حساب خود را وارد کنید تا لینک بازنشانی رمز عبور برایتان ارسال شود.
+        </p>
     </div>
 
-    <!-- Session Status -->
-    <x-auth-session-status class="mb-4" :status="session('status')" />
+    @if (session('status'))
+        <div role="status" class="alert alert-success text-xs font-medium py-2.5">
+            <x-icon name="check" class="w-4 h-4 shrink-0" />
+            <span>{{ session('status') }}</span>
+        </div>
+    @endif
 
-    <form wire:submit="sendPasswordResetLink">
-        <!-- Email Address -->
+    <form wire:submit="sendPasswordResetLink" novalidate class="space-y-4">
         <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input wire:model="email" id="email" class="block mt-1 w-full" type="email" name="email" required autofocus />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
+            <label for="email" class="form-label">ایمیل حساب کاربری</label>
+            <input wire:model="email" id="email" type="email" name="email" required autofocus autocomplete="username"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" dir="ltr" />
+            <x-input-error :messages="$errors->get('email')" />
         </div>
 
-        <div class="flex items-center justify-end mt-4">
-            <x-primary-button>
-                {{ __('Email Password Reset Link') }}
-            </x-primary-button>
+        <button type="submit" wire:loading.attr="disabled" wire:target="sendPasswordResetLink"
+                class="btn btn-warning w-full text-slate-950 font-black min-h-[44px]">
+            <span wire:loading.remove wire:target="sendPasswordResetLink">ارسال لینک بازیابی رمز عبور</span>
+            <span wire:loading wire:target="sendPasswordResetLink" class="inline-flex items-center gap-2">
+                <span class="loading loading-spinner loading-xs"></span>
+                در حال ارسال...
+            </span>
+        </button>
+
+        <div class="text-xs text-center pt-3 border-t border-base-300">
+            <a href="{{ route('login') }}" wire:navigate class="font-semibold text-amber-700 dark:text-amber-400 hover:underline py-1">
+                بازگشت به صفحه ورود
+            </a>
         </div>
     </form>
 </div>

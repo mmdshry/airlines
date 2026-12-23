@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <rect width="120" height="120" rx="20" fill="#ffffff"/>
+  <polygon points="60,18 22,80 60,64" fill="#E31837"/>
+  <polygon points="60,18 98,80 60,64" fill="#9B1631"/>
+  <polygon points="22,84 60,70 98,84" fill="#003366"/>
+  <text x="60" y="106" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="900" font-size="17" letter-spacing="1.5" fill="#003366">DELTA</text>
+</svg>

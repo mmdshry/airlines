@@ -15,9 +15,6 @@ new #[Layout('layouts.guest')] class extends Component
     public string $password = '';
     public string $password_confirmation = '';
 
-    /**
-     * Handle an incoming registration request.
-     */
     public function register(): void
     {
         $validated = $this->validate([
@@ -27,62 +24,63 @@ new #[Layout('layouts.guest')] class extends Component
         ]);
 
         $validated['password'] = Hash::make($validated['password']);
-
         event(new Registered($user = User::create($validated)));
-
         Auth::login($user);
 
-        $this->redirect(route('dashboard', absolute: false), navigate: true);
+        $this->redirect(route('verification.notice', absolute: false), navigate: true);
     }
 }; ?>
 
-<div>
-    <form wire:submit="register">
-        <!-- Name -->
+<div class="space-y-5">
+    <div>
+        <h2 class="text-xl font-black text-base-content">ثبت‌نام فرمانده جدید</h2>
+        <p class="text-xs text-base-content/70 mt-1.5 leading-relaxed">
+            حساب شما با امتیاز اولیه ۱۰۰۰ ELO ساخته می‌شود و یک کد تأیید ۶رقمی برای فعال‌سازی حساب به ایمیل شما ارسال خواهد شد.
+        </p>
+    </div>
+
+    <form wire:submit="register" novalidate class="space-y-4">
         <div>
-            <x-input-label for="name" :value="__('Name')" />
-            <x-text-input wire:model="name" id="name" class="block mt-1 w-full" type="text" name="name" required autofocus autocomplete="name" />
-            <x-input-error :messages="$errors->get('name')" class="mt-2" />
+            <label for="name" class="form-label">نام نمایشی</label>
+            <input wire:model="name" id="name" type="text" required autofocus autocomplete="name"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" />
+            <x-input-error :messages="$errors->get('name')" />
         </div>
 
-        <!-- Email Address -->
-        <div class="mt-4">
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input wire:model="email" id="email" class="block mt-1 w-full" type="email" name="email" required autocomplete="username" />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
+        <div>
+            <label for="email" class="form-label">ایمیل</label>
+            <input wire:model="email" id="email" type="email" required autocomplete="username"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" dir="ltr" />
+            <x-input-error :messages="$errors->get('email')" />
         </div>
 
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
-
-            <x-text-input wire:model="password" id="password" class="block mt-1 w-full"
-                            type="password"
-                            name="password"
-                            required autocomplete="new-password" />
-
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
+        <div>
+            <label for="password" class="form-label">رمز عبور</label>
+            <input wire:model="password" id="password" type="password" required autocomplete="new-password"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" dir="ltr" />
+            <x-input-error :messages="$errors->get('password')" />
         </div>
 
-        <!-- Confirm Password -->
-        <div class="mt-4">
-            <x-input-label for="password_confirmation" :value="__('Confirm Password')" />
-
-            <x-text-input wire:model="password_confirmation" id="password_confirmation" class="block mt-1 w-full"
-                            type="password"
-                            name="password_confirmation" required autocomplete="new-password" />
-
-            <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
+        <div>
+            <label for="password_confirmation" class="form-label">تکرار رمز عبور</label>
+            <input wire:model="password_confirmation" id="password_confirmation" type="password" required autocomplete="new-password"
+                   class="input input-bordered w-full bg-base-100 text-base-content min-h-[44px]" dir="ltr" />
+            <x-input-error :messages="$errors->get('password_confirmation')" />
         </div>
 
-        <div class="flex items-center justify-end mt-4">
-            <a class="underline text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 dark:focus:ring-offset-gray-800" href="{{ route('login') }}" wire:navigate>
-                {{ __('Already registered?') }}
+        <button type="submit" wire:loading.attr="disabled" wire:target="register"
+                class="btn btn-warning w-full text-slate-950 font-black min-h-[44px]">
+            <span wire:loading.remove wire:target="register">ساخت حساب کاربری</span>
+            <span wire:loading wire:target="register" class="inline-flex items-center gap-2">
+                <span class="loading loading-spinner loading-xs"></span>
+                در حال ثبت‌نام...
+            </span>
+        </button>
+
+        <div class="text-xs text-center pt-3 border-t border-base-300">
+            <a href="{{ route('login') }}" wire:navigate class="font-semibold text-amber-700 dark:text-amber-400 hover:underline py-1">
+                قبلاً ثبت‌نام کرده‌اید؟ وارد شوید
             </a>
-
-            <x-primary-button class="ms-4">
-                {{ __('Register') }}
-            </x-primary-button>
         </div>
     </form>
 </div>

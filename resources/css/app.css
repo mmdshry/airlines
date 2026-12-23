@@ -1,3 +1,202 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@import "@fontsource-variable/vazirmatn";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@plugin "daisyui" {
+    themes: night --default, corporate;
+}
+
+/* Bind Tailwind v4 dark:* utilities strictly to DaisyUI data-theme="night" */
+@custom-variant dark (&:where([data-theme=night], [data-theme=night] *));
+
+@theme {
+    --font-sans: "Vazirmatn Variable", "Vazirmatn", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root {
+    color-scheme: light dark;
+}
+
+:root[data-theme="night"] {
+    color-scheme: dark;
+}
+
+:root[data-theme="corporate"] {
+    color-scheme: light;
+}
+
+[x-cloak] {
+    display: none !important;
+}
+
+html {
+    font-family: var(--font-sans);
+}
+
+/* Keep checkboxes crisp & square in both night and corporate themes */
+.checkbox {
+    border-radius: 0.375rem !important;
+}
+
+/* Accessible clean wrapping form labels (overrides DaisyUI v5 nowrap) */
+.form-label {
+    display: block;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    font-weight: 600;
+    margin-bottom: 0.375rem;
+    white-space: normal;
+}
+
+/* Numeric telemetry & prices stay clean LTR tabular digits inside Persian RTL */
+.tabular-nums-ltr {
+    font-variant-numeric: tabular-nums;
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+
+/* Clean LTR route chip: e.g. IKA → DXB never flips in RTL */
+.route-code-ltr {
+    direction: ltr;
+    unicode-bidi: isolate;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Soft neutral aircraft display stage so Norebbo white side-views blend gracefully in Dark & Light mode */
+.aircraft-stage {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(180deg, #f1f5f9 0%, #e2e8f0 100%);
+}
+
+[data-theme="night"] .aircraft-stage {
+    background: linear-gradient(180deg, #e2e8f0 0%, #cbd5e1 100%);
+}
+
+.aircraft-stage img {
+    mix-blend-mode: multiply;
+}
+
+/* Accessible native modal scroll containment */
+dialog:modal {
+    overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgb(2 6 23 / 0.72);
+    backdrop-filter: blur(4px);
+}
+
+/* Responsive aviation data table wrapper */
+.table-wrapper {
+    overflow-x: auto;
+    max-inline-size: 100%;
+    container-type: inline-size;
+}
+
+.table-wrapper thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+}
+
+/* Flightradar24 map shell adapting to Dark & Light theme */
+.fr24-shell {
+    position: relative;
+    background: #f8fafc;
+    border-radius: 1rem;
+    overflow: hidden;
+    border: 1px solid rgb(203 213 225 / 0.9);
+}
+
+[data-theme="night"] .fr24-shell {
+    background: #070d19;
+    border-color: rgb(51 65 85 / 0.7);
+}
+
+.fr24-map-canvas {
+    width: 100%;
+    height: 52vh;
+    min-height: 340px;
+}
+
+@media (min-width: 640px) {
+    .fr24-map-canvas {
+        height: 60vh;
+        min-height: 440px;
+    }
+}
+
+@media (min-width: 1024px) {
+    .fr24-map-canvas {
+        height: min(70vh, 660px);
+        min-height: 500px;
+    }
+
+    .fr24-flights-sidebar {
+        height: min(70vh, 660px);
+        min-height: 500px;
+    }
+}
+
+.fr24-flights-sidebar {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(148 163 184 / 0.45) transparent;
+}
+
+.fr24-telemetry-panel {
+    backdrop-filter: blur(14px);
+    background: rgb(255 255 255 / 0.95);
+    border: 1px solid rgb(203 213 225 / 0.95);
+    color: #0f172a;
+}
+
+[data-theme="night"] .fr24-telemetry-panel {
+    background: rgb(10 17 32 / 0.94);
+    border-color: rgb(250 204 21 / 0.3);
+    color: #f1f5f9;
+}
+
+.fr24-pulse-dot {
+    box-shadow: 0 0 0 0 rgb(245 158 11 / 0.7);
+    animation: fr24-pulse 2s infinite;
+}
+
+@keyframes fr24-pulse {
+    0% { box-shadow: 0 0 0 0 rgb(245 158 11 / 0.7); }
+    70% { box-shadow: 0 0 0 10px rgb(245 158 11 / 0); }
+    100% { box-shadow: 0 0 0 0 rgb(245 158 11 / 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fr24-pulse-dot {
+        animation: none;
+    }
+}
+
+/* Dark-themed MapLibre zoom/compass controls in night mode */
+.maplibregl-ctrl-group {
+    direction: ltr;
+}
+
+[data-theme="night"] .maplibregl-ctrl-group {
+    background: #0f172a !important;
+    border: 1px solid #334155 !important;
+    box-shadow: 0 8px 20px rgb(0 0 0 / 0.45) !important;
+}
+
+[data-theme="night"] .maplibregl-ctrl-group button + button {
+    border-top-color: #334155 !important;
+}
+
+[data-theme="night"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    filter: invert(1) brightness(1.3);
+}

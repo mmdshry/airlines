@@ -2,33 +2,47 @@
 
 namespace Database\Seeders;
 
-use App\Models\Airline;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
 class UserSeeder extends Seeder
 {
-    /**
-     * Run the database seeds.
-     */
     public function run(): void
     {
-        $users = [
+        $demoUsers = [
             [
-                'name'       => 'Mohammad',
-                'email'      => 'unshields@gmail.com',
-                'password'   => Hash::make('123456789'),
+                'email' => 'unshields@gmail.com',
+                'name' => 'محمد',
+                'elo_rating' => 1120,
+                'is_admin' => true,
             ],
             [
-                'name'       => 'Majid',
-                'email'      => 'majid@gmail.com',
-                'password'   => Hash::make('123456789'),
-            ]
+                'email' => 'majid@gmail.com',
+                'name' => 'مجید',
+                'elo_rating' => 1080,
+                'is_admin' => false,
+            ],
+            [
+                'email' => 'sara@gmail.com',
+                'name' => 'سارا',
+                'elo_rating' => 1040,
+                'is_admin' => false,
+            ],
         ];
 
-        foreach ($users as $user) {
-            User::create($user);
+        foreach ($demoUsers as $data) {
+            $user = User::updateOrCreate(
+                ['email' => $data['email']],
+                [
+                    'name' => $data['name'],
+                    'password' => Hash::make('123456789'),
+                    'elo_rating' => $data['elo_rating'],
+                    'is_admin' => $data['is_admin'],
+                ]
+            );
+
+            $user->forceFill(['email_verified_at' => now()])->save();
         }
     }
 }
