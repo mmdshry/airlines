@@ -221,22 +221,23 @@ class TcasAndFuelSafetyService
         $holdRatio = (float) config('game.fuel.holding_burn_ratio', 0.68);
 
         $burnKgPerMin = max(0.5, round(($speedKmh / 60.0) * $burnPerKm * $burnMult, 2));
-        $finalReserveKg = (int) ceil(max(60.0, $burnKgPerMin * $holdRatio * $finalMin));
+        $holdingBurnKgPerMin = max(0.35, $burnKgPerMin * $holdRatio);
+        $finalReserveKg = (int) ceil(max(60.0, $holdingBurnKgPerMin * $finalMin));
         $fuelNeededToDestKg = (int) ceil($remainingKm * $effectiveBurnPerKm);
-        $enduranceMins = (int) floor($remainingKg / $burnKgPerMin);
+        $predictedLandingFuelKg = $remainingKg - $fuelNeededToDestKg;
+        $enduranceMins = (int) floor($remainingKg / $holdingBurnKgPerMin);
 
         $maydayThresholdPct = (float) config('game.fuel.mayday_threshold_pct', 8.0);
-        $minFuelMins = (int) config('game.fuel.minimum_fuel_margin_minutes', 45);
-        $maydayFuelMins = (int) config('game.fuel.mayday_fuel_margin_minutes', 30);
+        $isAirborneNow = $flight->status?->isActiveAirborne() ?? false;
 
+        $criticalHoldMins = $isProp ? 25 : 18;
         $isMayday = $remainingKg <= 0
-            || ($flight->status?->isActiveAirborne() && $remainingKm > 40 && $remainingKg < ($fuelNeededToDestKg + $finalReserveKg))
-            || $enduranceMins <= $maydayFuelMins
-            || $remainingPct <= $maydayThresholdPct;
+            || ($isAirborneNow && $remainingKm > 15 && $predictedLandingFuelKg < $finalReserveKg)
+            || ($isAirborneNow && $remainingKm > 20 && $enduranceMins <= $criticalHoldMins)
+            || ($isAirborneNow && $remainingKm > 20 && $remainingPct <= $maydayThresholdPct && $predictedLandingFuelKg < (int) round($finalReserveKg * 1.15));
 
         $isMinFuel = $isMayday
-            || ($flight->status?->isActiveAirborne() && $remainingKm > 40 && $remainingKg < ($fuelNeededToDestKg + (int) round($finalReserveKg * 1.45)))
-            || $enduranceMins <= $minFuelMins;
+            || ($isAirborneNow && $remainingKm > 25 && $predictedLandingFuelKg < (int) round($finalReserveKg * 1.35));
 
         return [
             'loaded_kg' => $loadedKg,

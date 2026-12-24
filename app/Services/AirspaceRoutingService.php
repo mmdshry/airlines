@@ -360,6 +360,11 @@ class AirspaceRoutingService
             'buffer_km' => (int) ($z['buffer_km'] ?? 60),
         ], $avoidedZones));
 
+        $maxFuelKg = (int) ($airplane->max_fuel_kg ?: 0);
+        $icaoReq = $this->geo->estimateIcaoFuelRequirementKg($airplane, (float) $actualKm, 0.0, 0.0, 0);
+        $minSafeFuelKg = $icaoReq['trip_kg'] + $icaoReq['contingency_kg'] + $icaoReq['final_reserve_kg'];
+        $fuelTankFeasible = $maxFuelKg <= 0 || ($minSafeFuelKg <= $maxFuelKg);
+
         return [
             'direct_distance_km' => $directKm,
             'actual_distance_km' => $actualKm,
@@ -375,7 +380,8 @@ class AirspaceRoutingService
             'total_fuel_cost' => $totalFuel,
             'waypoints' => $this->roundWaypoints($waypoints),
             'avoided_countries' => $avoidedCountries,
-            'within_range' => ! $pathBlocked && ($actualKm <= (int) $airplane->range_km),
+            'within_range' => ! $pathBlocked && ($actualKm <= (int) $airplane->range_km) && $fuelTankFeasible,
+            'fuel_tank_feasible' => $fuelTankFeasible,
             'range_km' => (int) $airplane->range_km,
         ];
     }

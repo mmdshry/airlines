@@ -61,10 +61,10 @@ final class MatchAiContext
     public readonly Collection $matchAirports;
 
     /** @var array<string, MatchAirport> keyed by uppercase IATA */
-    public readonly array $airportsByIata;
+    public array $airportsByIata;
 
     /** @var array<int, MatchAirport> keyed by owner_airline_id */
-    public readonly array $homeAirportByAirlineId;
+    public array $homeAirportByAirlineId;
 
     public readonly ?MatchWeatherState $weatherState;
 
@@ -670,6 +670,9 @@ final class MatchAiContext
     public function recordAirportRefresh(MatchAirport $airport): void
     {
         $airport->loadMissing('airport');
+        if ($airport->airport?->iata_code) {
+            $this->airportsByIata[strtoupper((string) $airport->airport->iata_code)] = $airport;
+        }
         if ($airport->owner_airline_id && $this->allAirlines->has($airport->owner_airline_id)) {
             $owner = $this->allAirlines->get($airport->owner_airline_id);
             $airport->setRelation('ownerAirline', $owner);

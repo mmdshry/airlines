@@ -1286,6 +1286,24 @@ export function initFlightRadarMap(options) {
             : (Date.now() + serverOffsetMs);
     }
 
+    // Static geometry cache (20 hub runway/taxiway graphs & 77 diversion airports) for compact 10s polls
+    const cachedAirportRunways = new Map();
+    let cachedDiversionAirports = [];
+
+    function hydrateStaticCache(data) {
+        if (!data) return;
+        for (const ap of (data.airports || [])) {
+            if (ap && ap.id && ap.runway) {
+                cachedAirportRunways.set(ap.id, ap.runway);
+            }
+        }
+        if (Array.isArray(data.diversion_airports) && data.diversion_airports.length > 0) {
+            cachedDiversionAirports = data.diversion_airports.map((d) => ({ ...d }));
+        }
+    }
+
+    hydrateStaticCache(snapshot);
+
     // Cached curved route geometry per (flight.id, route_version) & per-flight visual heading smoother
     const routeGeomCache = new Map();
     const displayHeadingMap = new Map();
@@ -2520,14 +2538,72 @@ export function initFlightRadarMap(options) {
         }
     }
 
-    async function fetchSnapshot() {
+    async function fetchSnapshot(forceFull = false) {
         if (isDestroyed) return null;
         const reqStart = Date.now();
         try {
-            const { data } = await window.axios.get(snapshotUrl);
+            const hasStaticCache = cachedAirportRunways.size > 0 && cachedDiversionAirports.length > 0;
+            const useCompact = !forceFull && hasStaticCache;
+            let requestUrl = snapshotUrl;
+            if (useCompact) {
+                const rvEntries = [];
+                for (const fl of (snapshot.flights || [])) {
+                    if (fl && fl.id && fl.trajectory) {
+                        const rv = Number(fl.route_version || 1);
+                        const endMs = Number(fl.trajectory_end_ms || fl.trajectory?.end_ms || fl.landed_at_ms || 0);
+                        rvEntries.push(`${fl.id}:${rv}:${endMs}`);
+                    }
+                }
+                const sep = snapshotUrl.includes('?') ? '&' : '?';
+                requestUrl = `${snapshotUrl}${sep}compact=1${rvEntries.length > 0 ? `&rv=${encodeURIComponent(rvEntries.join(','))}` : ''}`;
+            }
+
+            const { data } = await window.axios.get(requestUrl);
             if (isDestroyed) return null;
             const reqEnd = Date.now();
             const rttMs = Math.max(0, reqEnd - reqStart);
+
+            // Hydrate static geometry cache or merge compact delta payload seamlessly
+            if (data.compact) {
+                let missingTrajectory = false;
+                const prevFlightsById = new Map((snapshot.flights || []).map((f) => [f.id, f]));
+
+                if (Array.isArray(data.airports)) {
+                    for (const ap of data.airports) {
+                        if (!ap.runway && cachedAirportRunways.has(ap.id)) {
+                            ap.runway = cachedAirportRunways.get(ap.id);
+                        }
+                    }
+                }
+
+                if (!Array.isArray(data.diversion_airports)) {
+                    const metars = data.metars || {};
+                    data.diversion_airports = cachedDiversionAirports.map((d) => ({
+                        ...d,
+                        metar: metars[d.iata] ?? d.metar ?? null,
+                    }));
+                }
+
+                if (Array.isArray(data.flights)) {
+                    for (const fl of data.flights) {
+                        if (fl.trajectory_unchanged) {
+                            const prev = prevFlightsById.get(fl.id);
+                            if (prev && prev.trajectory) {
+                                fl.trajectory = prev.trajectory;
+                                fl.flown_history = prev.flown_history || [];
+                            } else {
+                                missingTrajectory = true;
+                            }
+                        }
+                    }
+                }
+
+                if (missingTrajectory && !forceFull) {
+                    return fetchSnapshot(true);
+                }
+            } else {
+                hydrateStaticCache(data);
+            }
 
             if (typeof data.server_now_ms === 'number') {
                 // RTT-compensated clock offset + low-pass filter (alpha = 0.15, max ±40ms step)

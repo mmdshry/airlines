@@ -89,76 +89,90 @@ class EmergencyDiversionService
                 continue;
             }
 
-            $isDivertingOrOffboardingDiv = $flight->status === FlightStatusEnum::DIVERTING
-                || ($flight->status === FlightStatusEnum::OFFBOARDING && $flight->diverted_from_match_airport_id !== null);
+            try {
+                $isDivertingOrOffboardingDiv = $flight->status === FlightStatusEnum::DIVERTING
+                    || ($flight->status === FlightStatusEnum::OFFBOARDING && $flight->diverted_from_match_airport_id !== null);
 
-            // 1. Settle DIVERTING (or OFFBOARDING diverted) flights that have reached their alternate airport
-            if ($isDivertingOrOffboardingDiv && $flight->landed_at && $flight->landed_at->lte($now)) {
-                $this->completeEmergencyLanding($flight);
-
-                continue;
-            }
-
-            if ($flight->status === FlightStatusEnum::OFFBOARDING) {
-                continue;
-            }
-
-            // 2. Enforce ONBOARD_FIRE deadline timer
-            if (
-                $flight->emergency_type === EmergencyTypeEnum::ONBOARD_FIRE
-                && $flight->emergency_deadline_at !== null
-                && $flight->emergency_deadline_at->lte($now)
-            ) {
-                $this->safety->crashFlight(
-                    $flight,
-                    'onboard_fire_uncontained',
-                    "آتش‌سوزی کنترل‌نشده داخل هواپیما پیش از رسیدن پرواز {$flight->flight_number} به باند فرود اضطراری"
-                );
-
-                continue;
-            }
-
-            // 3. Proactive fuel emergency check (for flights not yet diverting)
-            if ($flight->status !== FlightStatusEnum::DIVERTING && $flight->fuel_loaded_kg > 0) {
-                $fuel = $this->safety->computeLiveFuelState($flight, $now);
-                if ($fuel['is_mayday'] || $fuel['is_minimum_fuel']) {
-                    $this->triggerFuelEmergencyIfNeeded($flight, $fuel);
+                // 1. Settle DIVERTING (or OFFBOARDING diverted) flights that have reached their alternate airport
+                if ($isDivertingOrOffboardingDiv && $flight->landed_at && $flight->landed_at->lte($now)) {
+                    $this->completeEmergencyLanding($flight);
 
                     continue;
                 }
-            }
 
-            // 4. Random / condition-driven mid-flight technical fault or PASSENGER-ONLY medical emergency
-            if ($flight->emergency_type !== null || $flight->status !== FlightStatusEnum::FLYING) {
-                continue;
-            }
-
-            $live = $this->evaluateLiveState($flight, $now);
-            $progress = (float) ($live['progress'] ?? 0.0);
-            if ($progress < 0.14 || $progress > 0.84) {
-                continue;
-            }
-
-            $condition = (float) ($flight->airlineAirplane?->condition ?? 100.0);
-            $condFactor = $condition < 65.0
-                ? 1.0 + (((65.0 - max(5.0, $condition)) / 35.0) * $lowCondMult)
-                : 1.0;
-
-            $faultProb = min(0.18, $baseProbPerFh * $condFactor * $deltaHours);
-            $triggeredType = null;
-
-            if ($this->rollProbability($faultProb)) {
-                $triggeredType = $this->pickTechnicalFaultType($condition);
-            } elseif ($flight->isPassenger() && $flight->totalPassengers() > 0) {
-                // Medical emergency is strictly PASSENGER-ONLY (never on CARGO or FERRY!)
-                $medProb = min(0.02, 0.00045 * $deltaHours);
-                if ($this->rollProbability($medProb)) {
-                    $triggeredType = EmergencyTypeEnum::MEDICAL_EMERGENCY;
+                if ($flight->status === FlightStatusEnum::OFFBOARDING) {
+                    continue;
                 }
-            }
 
-            if ($triggeredType !== null) {
-                $this->autoInitiateBestDiversion($flight, $triggeredType, $live);
+                // 2. Enforce ONBOARD_FIRE deadline timer
+                if (
+                    $flight->emergency_type === EmergencyTypeEnum::ONBOARD_FIRE
+                    && $flight->emergency_deadline_at !== null
+                    && $flight->emergency_deadline_at->lte($now)
+                ) {
+                    $this->safety->crashFlight(
+                        $flight,
+                        'onboard_fire_uncontained',
+                        "آتش‌سوزی کنترل‌نشده داخل هواپیما پیش از رسیدن پرواز {$flight->flight_number} به باند فرود اضطراری"
+                    );
+
+                    continue;
+                }
+
+                $live = $this->evaluateLiveState($flight, $now);
+                $livePhase = strtoupper((string) ($live['phase'] ?? ''));
+                $onGround = array_key_exists('on_ground', $live)
+                    ? (bool) $live['on_ground']
+                    : in_array($livePhase, ['GATE_BOARDING', 'PUSHBACK', 'TAXI_OUT', 'LINEUP_WAIT', 'TAKEOFF_ROLL', 'FLARE_ROLLOUT', 'TAXI_IN', 'OFFBOARDING'], true);
+                $progress = (float) ($live['progress'] ?? 0.0);
+
+                // 3. Proactive fuel emergency check (strictly while airborne and prior to rollout/landing!)
+                if ($flight->status !== FlightStatusEnum::DIVERTING && $flight->fuel_loaded_kg > 0 && ! $onGround && $progress < 0.94) {
+                    $fuel = $this->safety->computeLiveFuelState($flight, $now);
+                    if ($fuel['is_mayday'] || $fuel['is_minimum_fuel']) {
+                        $this->triggerFuelEmergencyIfNeeded($flight, $fuel);
+
+                        continue;
+                    }
+                }
+
+                // 4. Random / condition-driven mid-flight technical fault or PASSENGER-ONLY medical emergency
+                if ($flight->emergency_type !== null || $flight->status !== FlightStatusEnum::FLYING || $onGround) {
+                    continue;
+                }
+
+                if ($progress < 0.14 || $progress > 0.84) {
+                    continue;
+                }
+
+                $condition = (float) ($flight->airlineAirplane?->condition ?? 100.0);
+                $condFactor = $condition < 65.0
+                    ? 1.0 + (((65.0 - max(5.0, $condition)) / 35.0) * $lowCondMult)
+                    : 1.0;
+
+                $faultProb = min(0.18, $baseProbPerFh * $condFactor * $deltaHours);
+                $triggeredType = null;
+
+                if ($this->rollProbability($faultProb)) {
+                    $triggeredType = $this->pickTechnicalFaultType($condition);
+                } elseif ($flight->isPassenger() && $flight->totalPassengers() > 0) {
+                    // Medical emergency is strictly PASSENGER-ONLY (never on CARGO or FERRY!)
+                    $medProb = min(0.02, 0.00045 * $deltaHours);
+                    if ($this->rollProbability($medProb)) {
+                        $triggeredType = EmergencyTypeEnum::MEDICAL_EMERGENCY;
+                    }
+                }
+
+                if ($triggeredType !== null) {
+                    $this->autoInitiateBestDiversion($flight, $triggeredType, $live);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Emergency tick evaluation skipped for flight', [
+                    'match_id' => $match->id,
+                    'flight_id' => $flight->id,
+                    'status' => $flight->status?->value,
+                    'error' => $e->getMessage(),
+                ]);
             }
         }
     }
@@ -173,6 +187,15 @@ class EmergencyDiversionService
     {
         $flight->refresh();
         if (! $flight->status?->isActiveAirborne() || $flight->status === FlightStatusEnum::DIVERTING) {
+            return null;
+        }
+
+        $live = $this->evaluateLiveState($flight, now());
+        $livePhase = strtoupper((string) ($live['phase'] ?? ''));
+        $onGround = array_key_exists('on_ground', $live)
+            ? (bool) $live['on_ground']
+            : in_array($livePhase, ['GATE_BOARDING', 'PUSHBACK', 'TAXI_OUT', 'LINEUP_WAIT', 'TAKEOFF_ROLL', 'FLARE_ROLLOUT', 'TAXI_IN', 'OFFBOARDING'], true);
+        if ($onGround || (float) ($live['progress'] ?? 0.0) >= 0.94) {
             return null;
         }
 
@@ -1035,10 +1058,18 @@ class EmergencyDiversionService
                     'responded_at' => now(),
                 ]);
 
-            // Physical grounding at the alternate airport (ZERO TELEPORT!)
+            // Physical grounding: own home hub settles directly to IDLE (or Check A if damaged/incident);
+            // external hubs & 77 diversion fields set DIVERTED_GROUNDED for physical Ferry recovery (ZERO TELEPORT!)
+            $landedAtOwnHomeHub = $divAirport === null
+                && $targetHub !== null
+                && (int) $targetHub->owner_airline_id === (int) $airline->id;
+            $newCondition = max(15.0, round($aircraft->condition - $conditionDrop, 2));
+
             $aircraftUpdate = [
-                'status' => AirlineAirplaneStatusEnum::DIVERTED_GROUNDED,
-                'condition' => max(15.0, round($aircraft->condition - $conditionDrop, 2)),
+                'status' => $landedAtOwnHomeHub
+                    ? AirlineAirplaneStatusEnum::IDLE
+                    : AirlineAirplaneStatusEnum::DIVERTED_GROUNDED,
+                'condition' => $newCondition,
                 'total_flight_hours' => round($aircraft->total_flight_hours + $flightHours, 2),
                 'total_flight_cycles' => ((int) $aircraft->total_flight_cycles) + 1,
                 'fh_since_check_a' => round(((float) $aircraft->fh_since_check_a) + $flightHours, 2),
@@ -1054,6 +1085,16 @@ class EmergencyDiversionService
             }
 
             $aircraft->update($aircraftUpdate);
+
+            $enteredHomeMaintenance = false;
+            if ($landedAtOwnHomeHub && ($isIncident || $newCondition < 45.0)) {
+                try {
+                    app(FleetManagementService::class)->startMaintenance($airline->fresh(), $aircraft->fresh(), 'check_a');
+                    $enteredHomeMaintenance = true;
+                } catch (\Throwable) {
+                    // Stay IDLE at home hub if airline lacks funds for automatic Check A right now
+                }
+            }
 
             $finalStatus = $isIncident ? FlightStatusEnum::INCIDENT : FlightStatusEnum::EMERGENCY_LANDED;
             $netProfit = -((int) $locked->fuel_cost + $landingFee + $crewCost + $totalDiversionCost);
@@ -1090,7 +1131,12 @@ class EmergencyDiversionService
             } else {
                 // Safe emergency landing saves lives & hull! Slight positive safety professionalism credit (+0.5 rep)
                 $airline->update(['reputation' => min(100.0, round($airline->reputation + 0.5, 2))]);
-                $detailFa = "فرود اضطراری موفق پرواز {$locked->flight_number} در {$targetNameFa} ({$targetIata})! بدنه و جان همه سرنشینان نجات یافت؛ هواپیمای {$aircraft->callsign} در {$targetIata} زمین‌گیر شد و آماده اعزام بازگشت (Ferry) است.";
+                $postLandingFa = $landedAtOwnHomeHub
+                    ? ($enteredHomeMaintenance
+                        ? "هواپیمای {$aircraft->callsign} در هاب خانگی {$targetIata} مستقیماً وارد سرویس فنی Check A شد."
+                        : "هواپیمای {$aircraft->callsign} در هاب خانگی {$targetIata} به وضعیت آماده پرواز (Idle) بازگشت.")
+                    : "هواپیمای {$aircraft->callsign} در {$targetIata} زمین‌گیر شد و آماده اعزام بازگشت (Ferry) است.";
+                $detailFa = "فرود اضطراری موفق پرواز {$locked->flight_number} در {$targetNameFa} ({$targetIata})! بدنه و جان همه سرنشینان نجات یافت؛ {$postLandingFa}";
                 $this->atc->emitEmergencyLandingOutcome($locked, $targetIata, $targetNameFa, 'emergency_landed', $detailFa, $freq);
 
                 MatchEvent::create([

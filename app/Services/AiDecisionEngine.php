@@ -1134,6 +1134,26 @@ class AiDecisionEngine
                 continue;
             }
 
+            // Cleanly recover legacy/already-home DIVERTED_GROUNDED aircraft without throwing a ferry error loop
+            if ($plane->current_diversion_airport_id === null && (int) $plane->current_match_airport_id === (int) $home->id) {
+                $plane->update([
+                    'status' => AirlineAirplaneStatusEnum::IDLE,
+                    'current_diversion_airport_id' => null,
+                ]);
+                $plane->status = AirlineAirplaneStatusEnum::IDLE;
+
+                if ($plane->condition < 45.0) {
+                    try {
+                        $this->fleet->startMaintenance($ai->fresh(), $plane->fresh(), 'check_a');
+                        $plane->status = AirlineAirplaneStatusEnum::MAINTENANCE;
+                    } catch (\Throwable) {
+                        // Keep IDLE if airline lacks cash for Check A right now
+                    }
+                }
+
+                continue;
+            }
+
             if ($plane->condition < 45.0) {
                 try {
                     $this->fleet->startMaintenance($ai->fresh(), $plane, 'check_a');

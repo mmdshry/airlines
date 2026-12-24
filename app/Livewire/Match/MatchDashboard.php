@@ -31,8 +31,6 @@ class MatchDashboard extends Component
 
     public Airline $airline;
 
-    public array $initialSnapshot = [];
-
     // NOTAM Bulletin & Quick Control Modal
     public bool $notamModalOpen = false;
 
@@ -42,20 +40,18 @@ class MatchDashboard extends Component
 
     public string $notamNotes = '';
 
-    public function mount(GameMatch $match, RadarSnapshotService $radar): void
+    public function mount(GameMatch $match): void
     {
         $this->match = $match;
         $this->airline = auth()->user()->airlineForMatch($match);
-        $this->initialSnapshot = $radar->buildSnapshot($match, $this->airline);
     }
 
-    public function triggerSimulationStep(GameTickEngine $engine, RadarSnapshotService $radar): void
+    public function triggerSimulationStep(GameTickEngine $engine): void
     {
         try {
             $engine->fastForwardMatch($this->match, 15);
             $this->match->refresh();
             $this->airline->refresh();
-            $this->initialSnapshot = $radar->buildSnapshot($this->match, $this->airline);
             $this->dispatch('radar-refresh-now');
             $this->notifySuccess('۱۵ دقیقه زمان بازی و پروازها با موفقیت پیش رفت.');
         } catch (\Throwable $e) {
@@ -110,7 +106,7 @@ class MatchDashboard extends Component
         $this->resetErrorBag();
     }
 
-    public function issueQuickNotam(NotamService $notams, RadarSnapshotService $radar): void
+    public function issueQuickNotam(NotamService $notams): void
     {
         $validated = $this->validate([
             'notamDuration' => ['required', 'integer', 'in:15,30,60'],
@@ -127,7 +123,6 @@ class MatchDashboard extends Component
             );
             $this->notamNotes = '';
             $this->airline->refresh();
-            $this->initialSnapshot = $radar->buildSnapshot($this->match, $this->airline);
             $this->dispatch('radar-refresh-now');
             $this->notifySuccess("نوتام {$notam->notam_code} صادر شد و کل حریم هوایی کشور شما بسته شد ({$notam->affected_flights_count} پرواز تغییر مسیر/بازگشت دادند).");
         } catch (\Throwable $e) {
@@ -135,13 +130,12 @@ class MatchDashboard extends Component
         }
     }
 
-    public function cancelActiveNotam(int $notamId, NotamService $notams, RadarSnapshotService $radar): void
+    public function cancelActiveNotam(int $notamId, NotamService $notams): void
     {
         try {
             $notam = Notam::where('game_match_id', $this->match->id)->findOrFail($notamId);
             $notams->cancelNotam($this->airline->fresh(), $notam);
             $this->airline->refresh();
-            $this->initialSnapshot = $radar->buildSnapshot($this->match, $this->airline);
             $this->dispatch('radar-refresh-now');
             $this->notifySuccess("نوتام {$notam->notam_code} لغو شد و حریم هوایی شما مجدداً بازگشایی گردید.");
         } catch (\Throwable $e) {
@@ -149,7 +143,7 @@ class MatchDashboard extends Component
         }
     }
 
-    public function render(FinanceLedgerService $finance, GameTickEngine $tickEngine, MatchAwardsService $awardsService, NotamService $notams): View
+    public function render(FinanceLedgerService $finance, GameTickEngine $tickEngine, MatchAwardsService $awardsService, NotamService $notams, RadarSnapshotService $radar): View
     {
         $tickEngine->tickIfDue($this->match, 10);
         $this->match->refresh();
@@ -232,7 +226,12 @@ class MatchDashboard extends Component
             'passenger_only' => $e->passengerOnly(),
         ], EmergencyTypeEnum::cases());
 
+        $initialSnapshot = request()->hasHeader('X-Livewire')
+            ? []
+            : $radar->buildSnapshot($this->match, $this->airline, includeStatic: true);
+
         return view('livewire.match.match-dashboard', [
+            'initialSnapshot' => $initialSnapshot,
             'equity' => $equity,
             'recentEvents' => $recentEvents,
             'pendingDealsCount' => $pendingDealsCount,

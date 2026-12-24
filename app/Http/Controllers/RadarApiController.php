@@ -30,7 +30,19 @@ class RadarApiController extends Controller
         $tickEngine->tickIfDue($match, 10);
         $match->refresh();
 
-        return response()->json($radar->buildSnapshot($match, $airline->fresh()));
+        $includeStatic = ! $request->boolean('compact');
+        $knownFlightVersions = [];
+        $rvRaw = $request->query('rv');
+        if (is_string($rvRaw) && $rvRaw !== '') {
+            foreach (explode(',', $rvRaw) as $entry) {
+                $parts = explode(':', trim($entry));
+                if (count($parts) === 3 && ctype_digit($parts[0]) && ctype_digit($parts[1]) && ctype_digit($parts[2])) {
+                    $knownFlightVersions[(int) $parts[0]] = "{$parts[1]}:{$parts[2]}";
+                }
+            }
+        }
+
+        return response()->json($radar->buildSnapshot($match, $airline->fresh(), $includeStatic, $knownFlightVersions));
     }
 
     /**
