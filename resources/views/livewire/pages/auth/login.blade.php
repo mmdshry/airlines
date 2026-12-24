@@ -34,12 +34,12 @@ new #[Layout('layouts.guest')] class extends Component
     <div>
         <h2 class="text-xl font-black text-base-content">ورود به مرکز فرماندهی</h2>
         @if (app()->environment(['local', 'testing']))
-            <p class="text-xs text-base-content/70 mt-1.5 leading-relaxed">
+            <p class="text-xs text-base-content/75 mt-1.5 leading-relaxed">
                 حساب‌های دمو آماده:
-                <code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]" dir="ltr">unshields@gmail.com</code>
+                <bdi dir="ltr"><code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]">unshields@gmail.com</code></bdi>
                 یا
-                <code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]" dir="ltr">majid@gmail.com</code>
-                (رمز: <code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]" dir="ltr">123456789</code>)
+                <bdi dir="ltr"><code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]">majid@gmail.com</code></bdi>
+                (رمز: <bdi dir="ltr"><code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]">123456789</code></bdi>)
             </p>
         @else
             <p class="text-xs text-base-content/70 mt-1.5 leading-relaxed">

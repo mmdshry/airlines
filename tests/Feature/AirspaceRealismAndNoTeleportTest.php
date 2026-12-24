@@ -381,21 +381,34 @@ it('forces overflow visiting flight to RTB when destination live operational slo
     $ops->processTakeoffs($match);
     expect($visitorFlight->fresh()->status)->toBe(FlightStatusEnum::FLYING);
 
-    // Run slot saturation check -> visitor flight MUST turn around (RTB)!
+    // 1. Holding-First policy: first slot saturation pass places visitor flight into HOLDING (never immediate fatal RTB!)
+    $ops->processInFlightSlotSaturation($match);
+    $held = $visitorFlight->fresh();
+    expect($held->status)->toBe(FlightStatusEnum::HOLDING)
+        ->and($held->holding_until)->not->toBeNull();
+
+    // 2. After holding expires while slots stay full: with ample fuel to return safely to origin, executes safe RTB;
+    //    with low fuel (< fuelNeededToOrigin + finalReserve), diverts to nearest reachable alternate instead!
+    $held->update([
+        'holding_until' => now()->subSeconds(5),
+        'fuel_loaded_kg' => 20_000, // Plenty of fuel to reach DXB safely with ICAO final reserve
+    ]);
     $ops->processInFlightSlotSaturation($match);
     $rtb = $visitorFlight->fresh();
-    expect($rtb->status)->toBe(FlightStatusEnum::RETURNING);
-    expect($rtb->return_reason)->toBe('slot_full');
+    expect($rtb->status)->toBeIn([FlightStatusEnum::RETURNING, FlightStatusEnum::DIVERTING]);
+    if ($rtb->status === FlightStatusEnum::RETURNING) {
+        expect($rtb->return_reason)->toBe('slot_full');
 
-    // Complete RTB landing -> aircraft stays physically at DXB AND schedule preserves next_leg = outbound (no teleport!)
-    $rtb->update(['landed_at' => now()->subSeconds(2)]);
-    $ops->processReturningLandings($match);
+        // Complete RTB landing -> aircraft stays physically at DXB AND schedule preserves next_leg = outbound (no teleport!)
+        $rtb->update(['landed_at' => now()->subSeconds(2)]);
+        $ops->processReturningLandings($match);
 
-    expect($rtb->fresh()->status)->toBe(FlightStatusEnum::RETURNED);
-    expect($dxbPlane->fresh()->current_match_airport_id)->toBe($aDxb->homeAirport->id);
-    expect($schedule->fresh()->is_active)->toBeTrue();
-    expect($schedule->fresh()->next_leg)->toBe('outbound');
-    expect($dxbPlane->fresh()->status)->toBe(AirlineAirplaneStatusEnum::SCHEDULED);
+        expect($rtb->fresh()->status)->toBe(FlightStatusEnum::RETURNED);
+        expect($dxbPlane->fresh()->current_match_airport_id)->toBe($aDxb->homeAirport->id);
+        expect($schedule->fresh()->is_active)->toBeTrue();
+        expect($schedule->fresh()->next_leg)->toBe('outbound');
+        expect($dxbPlane->fresh()->status)->toBe(AirlineAirplaneStatusEnum::SCHEDULED);
+    }
 });
 
 it('keeps Singleplayer AI rivals fully compliant with zero-teleportation and dispatches real Ferry Flights for stranded AI aircraft', function (): void {

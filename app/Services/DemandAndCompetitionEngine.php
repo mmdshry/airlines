@@ -16,6 +16,7 @@ use App\Models\MatchAirport;
 use App\Models\RouteContract;
 use App\Models\RouteDemandPool;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class DemandAndCompetitionEngine
 {
@@ -44,12 +45,62 @@ class DemandAndCompetitionEngine
     public function regeneratePools(GameMatch $match, ?float $forcedGameHours = null): void
     {
         $airports = $match->matchAirports()->with('airport')->get()->keyBy('id');
-        $pools = $match->demandPools()->get();
+        if ($airports->isEmpty()) {
+            return;
+        }
+
+        // Hoist all config lookups and precompute per-airport factors ONCE (20 hubs instead of 3,800 config() calls!)
+        $seasonsCfg = config('game.seasons', []);
+        $paxTermCfg = config('game.airport_modules.passenger_terminal', []);
+        $cargoTermCfg = config('game.airport_modules.cargo_terminal', []);
+        $now = now();
+        $clockMin = (int) $match->game_clock_minutes;
+
+        $airportFactors = [];
+        foreach ($airports as $id => $ma) {
+            /** @var MatchAirport $ma */
+            $localSeason = $this->localSeasonForAirport($match->current_season, $ma);
+            $sCfg = $seasonsCfg[$localSeason->value] ?? ['pax' => 1.0, 'vip' => 1.0, 'cargo' => 1.0];
+            $pLvl = (int) $ma->passenger_terminal_level;
+            $cLvl = (int) $ma->cargo_terminal_level;
+            $hasEvBoost = $ma->event_boost_until !== null && $ma->event_boost_until->gt($now);
+
+            $airportFactors[(int) $id] = [
+                'w' => max(0.40, (float) ($ma->airport?->demand_weight ?? 1.0)),
+                's_pax' => (float) ($sCfg['pax'] ?? 1.0),
+                's_vip' => (float) ($sCfg['vip'] ?? 1.0),
+                's_cargo' => (float) ($sCfg['cargo'] ?? 1.0),
+                'pax_mod' => (float) ($paxTermCfg[$pLvl]['pax_multiplier'] ?? 1.0),
+                'vip_mod' => (float) ($paxTermCfg[$pLvl]['vip_multiplier'] ?? 1.0),
+                'cg_mod' => (float) ($cargoTermCfg[$cLvl]['cargo_multiplier'] ?? 1.0),
+                'ex_mod' => (float) ($cargoTermCfg[$cLvl]['express_multiplier'] ?? 1.0),
+                'ev_pax' => $hasEvBoost ? (float) $ma->event_pax_multiplier : 1.0,
+                'ev_cargo' => $hasEvBoost ? (float) $ma->event_cargo_multiplier : 1.0,
+            ];
+        }
+
+        // Fetch lightweight raw rows instead of hydrating 380 Eloquent models every tick!
+        $pools = DB::table('route_demand_pools')
+            ->where('game_match_id', $match->id)
+            ->get([
+                'id',
+                'origin_match_airport_id',
+                'destination_match_airport_id',
+                'distance_km',
+                'economy_pax',
+                'business_pax',
+                'vip_pax',
+                'general_cargo_kg',
+                'express_cargo_kg',
+                'last_regenerated_game_min',
+            ]);
+
+        $dirtyUpdates = [];
 
         foreach ($pools as $pool) {
             $elapsedGameHours = $forcedGameHours !== null
                 ? $forcedGameHours
-                : (($match->game_clock_minutes - $pool->last_regenerated_game_min) / 60.0);
+                : (($clockMin - (int) $pool->last_regenerated_game_min) / 60.0);
 
             if ($forcedGameHours === null && $elapsedGameHours < 0.25) {
                 continue;
@@ -58,82 +109,91 @@ class DemandAndCompetitionEngine
                 continue;
             }
 
-            /** @var MatchAirport|null $orig */
-            $orig = $airports->get($pool->origin_match_airport_id);
-            /** @var MatchAirport|null $dest */
-            $dest = $airports->get($pool->destination_match_airport_id);
-            if (! $orig || ! $dest) {
+            $oId = (int) $pool->origin_match_airport_id;
+            $dId = (int) $pool->destination_match_airport_id;
+            if (! isset($airportFactors[$oId], $airportFactors[$dId])) {
                 continue;
             }
+            $o = $airportFactors[$oId];
+            $d = $airportFactors[$dId];
 
             // Real city gravity model: D ∝ sqrt(W_orig * W_dest) * f(distance)
-            $wOrig = max(0.40, (float) ($orig->airport?->demand_weight ?? 1.0));
-            $wDest = max(0.40, (float) ($dest->airport?->demand_weight ?? 1.0));
-            $cityWeight = sqrt($wOrig * $wDest);
+            $cityWeight = sqrt($o['w'] * $d['w']);
             $distGravity = max(0.45, min(1.50, 4200.0 / max(1200, (int) $pool->distance_km)));
             $gravity = $distGravity * $cityWeight;
 
             // Hemisphere-aware seasonal multipliers (Southern hemisphere hubs SYD/GRU invert seasons)
-            $origSeason = $this->localSeasonForAirport($match->current_season, $orig);
-            $destSeason = $this->localSeasonForAirport($match->current_season, $dest);
-            $origSeasonCfg = config("game.seasons.{$origSeason->value}", ['pax' => 1.0, 'vip' => 1.0, 'cargo' => 1.0]);
-            $destSeasonCfg = config("game.seasons.{$destSeason->value}", ['pax' => 1.0, 'vip' => 1.0, 'cargo' => 1.0]);
+            $seasonPax = ($o['s_pax'] + $d['s_pax']) * 0.5;
+            $seasonVip = ($o['s_vip'] + $d['s_vip']) * 0.5;
+            $seasonCargo = ($o['s_cargo'] + $d['s_cargo']) * 0.5;
 
-            $seasonPax = (((float) $origSeasonCfg['pax']) + ((float) $destSeasonCfg['pax'])) / 2.0;
-            $seasonVip = (((float) $origSeasonCfg['vip']) + ((float) $destSeasonCfg['vip'])) / 2.0;
-            $seasonCargo = (((float) $origSeasonCfg['cargo']) + ((float) $destSeasonCfg['cargo'])) / 2.0;
+            $evPax = $o['ev_pax'] * $d['ev_pax'];
+            $evCargo = $o['ev_cargo'] * $d['ev_cargo'];
 
             // Strict terminal separation: passenger_terminal ONLY boosts pax/VIP; cargo_terminal ONLY boosts cargo
-            $paxModOrig = (float) config("game.airport_modules.passenger_terminal.{$orig->passenger_terminal_level}.pax_multiplier", 1.0);
-            $paxModDest = (float) config("game.airport_modules.passenger_terminal.{$dest->passenger_terminal_level}.pax_multiplier", 1.0);
-            $vipModOrig = (float) config("game.airport_modules.passenger_terminal.{$orig->passenger_terminal_level}.vip_multiplier", 1.0);
-            $vipModDest = (float) config("game.airport_modules.passenger_terminal.{$dest->passenger_terminal_level}.vip_multiplier", 1.0);
-            $cgModOrig = (float) config("game.airport_modules.cargo_terminal.{$orig->cargo_terminal_level}.cargo_multiplier", 1.0);
-            $cgModDest = (float) config("game.airport_modules.cargo_terminal.{$dest->cargo_terminal_level}.cargo_multiplier", 1.0);
-            $exModOrig = (float) config("game.airport_modules.cargo_terminal.{$orig->cargo_terminal_level}.express_multiplier", 1.0);
-            $exModDest = (float) config("game.airport_modules.cargo_terminal.{$dest->cargo_terminal_level}.express_multiplier", 1.0);
+            $paxFactor = sqrt($o['pax_mod'] * $d['pax_mod']) * $seasonPax * $evPax;
+            $vipFactor = sqrt($o['vip_mod'] * $d['vip_mod']) * $seasonVip * $evPax;
+            $cargoFactor = sqrt($o['cg_mod'] * $d['cg_mod']) * $seasonCargo * $evCargo;
+            $expressFactor = sqrt($o['ex_mod'] * $d['ex_mod']) * $seasonCargo * $evCargo;
 
-            $evPax = ($orig->event_boost_until?->isFuture() ? (float) $orig->event_pax_multiplier : 1.0)
-                * ($dest->event_boost_until?->isFuture() ? (float) $dest->event_pax_multiplier : 1.0);
-            $evCargo = ($orig->event_boost_until?->isFuture() ? (float) $orig->event_cargo_multiplier : 1.0)
-                * ($dest->event_boost_until?->isFuture() ? (float) $dest->event_cargo_multiplier : 1.0);
-
-            $paxFactor = sqrt($paxModOrig * $paxModDest) * $seasonPax * $evPax;
-            $vipFactor = sqrt($vipModOrig * $vipModDest) * $seasonVip * $evPax;
-            $cargoFactor = sqrt($cgModOrig * $cgModDest) * $seasonCargo * $evCargo;
-            $expressFactor = sqrt($exModOrig * $exModDest) * $seasonCargo * $evCargo;
-
-            // Realistic class shares: ~87.9% Economy (66.8), ~10.5% Business (8.0), ~1.6% VIP (1.2)
-            $addEco = (int) round(66.8 * $gravity * $paxFactor * $elapsedGameHours);
-            $addBiz = (int) round(8.0 * $gravity * $paxFactor * $elapsedGameHours);
-            $rawVip = 1.2 * $gravity * $vipFactor * $elapsedGameHours;
+            // Tuned competitive hourly regeneration (~48% leaner than oversaturated baseline)
+            // Class mix: ~87.9% Economy (32.0), ~10.5% Business (3.8), ~1.6% VIP (0.58)
+            $addEco = (int) round(32.0 * $gravity * $paxFactor * $elapsedGameHours);
+            $addBiz = (int) round(3.8 * $gravity * $paxFactor * $elapsedGameHours);
+            $rawVip = 0.58 * $gravity * $vipFactor * $elapsedGameHours;
             $addVip = (int) floor($rawVip);
             $vipFrac = $rawVip - $addVip;
             if ($vipFrac > 0.01) {
                 $stride = max(1, (int) round(1.0 / $vipFrac));
-                if ((($match->game_clock_minutes + $pool->id) % $stride) === 0) {
+                if ((($clockMin + (int) $pool->id) % $stride) === 0) {
                     $addVip++;
                 }
             }
 
-            $addGenKg = (int) round(16_000 * $gravity * $cargoFactor * $elapsedGameHours);
-            $addExpKg = (int) round(4_400 * $gravity * $expressFactor * $elapsedGameHours);
+            $addGenKg = (int) round(7_500 * $gravity * $cargoFactor * $elapsedGameHours);
+            $addExpKg = (int) round(2_100 * $gravity * $expressFactor * $elapsedGameHours);
 
-            // Cap pool accumulation at ~8 game hours of demand
-            $capEco = max(40, (int) round(540 * $gravity * $paxFactor));
-            $capBiz = max(8, (int) round(65 * $gravity * $paxFactor));
-            $capVip = max(4, (int) round(14 * $gravity * $vipFactor));
-            $capGenKg = max(12_000, (int) round(140_000 * $gravity * $cargoFactor));
-            $capExpKg = max(3_500, (int) round(38_000 * $gravity * $expressFactor));
+            // Competitive pool caps (~5 game hours of demand so pricing & LCC vs Luxury create real LF tradeoffs)
+            $capEco = max(40, (int) round(165 * $gravity * $paxFactor));
+            $capBiz = max(8, (int) round(22 * $gravity * $paxFactor));
+            $capVip = max(3, (int) round(5 * $gravity * $vipFactor));
+            $capGenKg = max(12_000, (int) round(45_000 * $gravity * $cargoFactor));
+            $capExpKg = max(3_500, (int) round(12_000 * $gravity * $expressFactor));
 
-            $pool->update([
-                'economy_pax' => min($capEco, $pool->economy_pax + $addEco),
-                'business_pax' => min($capBiz, $pool->business_pax + $addBiz),
-                'vip_pax' => min($capVip, $pool->vip_pax + $addVip),
-                'general_cargo_kg' => min($capGenKg, $pool->general_cargo_kg + $addGenKg),
-                'express_cargo_kg' => min($capExpKg, $pool->express_cargo_kg + $addExpKg),
-                'last_regenerated_game_min' => $match->game_clock_minutes,
-            ]);
+            $curEco = (int) $pool->economy_pax;
+            $curBiz = (int) $pool->business_pax;
+            $curVip = (int) $pool->vip_pax;
+            $curGenKg = (int) $pool->general_cargo_kg;
+            $curExpKg = (int) $pool->express_cargo_kg;
+
+            $nextEco = min($capEco, $curEco + $addEco);
+            $nextBiz = min($capBiz, $curBiz + $addBiz);
+            $nextVip = min($capVip, $curVip + $addVip);
+            $nextGenKg = min($capGenKg, $curGenKg + $addGenKg);
+            $nextExpKg = min($capExpKg, $curExpKg + $addExpKg);
+
+            // Skip pools already at cap / unchanged (eliminates hundreds of redundant UPDATEs!)
+            if (
+                $nextEco === $curEco
+                && $nextBiz === $curBiz
+                && $nextVip === $curVip
+                && $nextGenKg === $curGenKg
+                && $nextExpKg === $curExpKg
+            ) {
+                continue;
+            }
+
+            $dirtyUpdates[(int) $pool->id] = [
+                'economy_pax' => $nextEco,
+                'business_pax' => $nextBiz,
+                'vip_pax' => $nextVip,
+                'general_cargo_kg' => $nextGenKg,
+                'express_cargo_kg' => $nextExpKg,
+            ];
+        }
+
+        if ($dirtyUpdates !== []) {
+            $this->batchUpdateDemandPools($dirtyUpdates, $clockMin);
         }
     }
 
@@ -189,19 +249,20 @@ class DemandAndCompetitionEngine
             ->get()
             ->keyBy(fn ($r) => "{$r->airline_id}:{$r->origin_match_airport_id}:{$r->destination_match_airport_id}");
 
+        // Preload all match demand pools once (eliminates N+1 pool queries across transit + direct allocation)
+        $poolsByCorridor = $match->demandPools()
+            ->get()
+            ->keyBy(fn (RouteDemandPool $p) => "{$p->origin_match_airport_id}:{$p->destination_match_airport_id}");
+
         // Step 1: 1-Stop Hub Transit (strictly pax-to-pax and cargo-to-cargo)
-        $this->allocateOneStopTransit($match, $boarding, $scheduledTypes);
+        $this->allocateOneStopTransit($match, $boarding, $scheduledTypes, $poolsByCorridor);
 
         // Step 2: Direct flights competition grouped by (origin, destination)
         $byCorridor = $boarding->groupBy(fn (Flight $f) => "{$f->origin_match_airport_id}:{$f->destination_match_airport_id}");
 
-        foreach ($byCorridor as $corridorFlights) {
-            /** @var Flight $sample */
-            $sample = $corridorFlights->first();
-            $pool = RouteDemandPool::where('game_match_id', $match->id)
-                ->where('origin_match_airport_id', $sample->origin_match_airport_id)
-                ->where('destination_match_airport_id', $sample->destination_match_airport_id)
-                ->first();
+        foreach ($byCorridor as $corridorKey => $corridorFlights) {
+            /** @var RouteDemandPool|null $pool */
+            $pool = $poolsByCorridor->get($corridorKey);
 
             if (! $pool) {
                 continue;
@@ -228,7 +289,10 @@ class DemandAndCompetitionEngine
                 $this->allocateCargoSegments($cargoFlights, $pool, $ref, $freqMap);
             }
 
-            $pool->save();
+            if ($pool->isDirty()) {
+                $pool->last_regenerated_game_min = (int) $match->game_clock_minutes;
+                $pool->save();
+            }
         }
 
         // Save split revenues & enforce strict 2-mode zeroing on every boarding flight
@@ -642,6 +706,7 @@ class DemandAndCompetitionEngine
 
             $nextEligible = [];
             $allocatedThisPass = 0;
+            $spilloverThisPass = 0;
             foreach ($eligible as $id => $e) {
                 $share = $e['exp_u'] / $sumExp;
                 $want = (int) floor($poolLeft * $share);
@@ -655,14 +720,19 @@ class DemandAndCompetitionEngine
                     $allocatedThisPass += $assigned;
                     $totalBooked += $assigned;
                 }
+                if ($want > $assigned) {
+                    $spilloverThisPass += ($want - $assigned);
+                }
                 if ($e['cap'] > 0) {
                     $nextEligible[$id] = $e;
                 }
             }
 
-            $poolLeft -= $allocatedThisPass;
+            // Only excess demand spilled over from capacity-capped flights re-enters the next pass;
+            // passengers who chose walk-away remain unbooked so overpriced flights drop Load Factor realistically!
+            $poolLeft = min($availableDemand - $totalBooked, $spilloverThisPass);
             $eligible = $nextEligible;
-            if ($allocatedThisPass === 0) {
+            if ($allocatedThisPass === 0 || $poolLeft <= 0) {
                 break;
             }
         }
@@ -732,6 +802,7 @@ class DemandAndCompetitionEngine
 
             $nextEligible = [];
             $passLoaded = 0;
+            $spilloverKg = 0;
             foreach ($eligible as $id => $e) {
                 $share = $e['exp_u'] / $sumExp;
                 $wantKg = (int) round(($kgLeft * $share) / 50) * 50;
@@ -742,13 +813,16 @@ class DemandAndCompetitionEngine
                     $passLoaded += $assigned;
                     $totalLoaded += $assigned;
                 }
+                if ($wantKg > $assigned) {
+                    $spilloverKg += ($wantKg - $assigned);
+                }
                 if ($e['cap'] >= 100) {
                     $nextEligible[$id] = $e;
                 }
             }
-            $kgLeft -= $passLoaded;
+            $kgLeft = min($availableKg - $totalLoaded, $spilloverKg);
             $eligible = $nextEligible;
-            if ($passLoaded === 0) {
+            if ($passLoaded === 0 || $kgLeft < 100) {
                 break;
             }
         }
@@ -760,14 +834,24 @@ class DemandAndCompetitionEngine
      * Synthesizes 1-stop connecting itineraries (A -> Hub -> B) with strict 2-mode separation:
      * - PASSENGER legs connect ONLY to PASSENGER legs (boosted by passenger_terminal_level).
      * - CARGO legs connect ONLY to CARGO legs (boosted by cargo_terminal_level).
+     * - Connecting wave window uses real game-time minutes (45..240 game mins) scaled by effectiveTimeScale().
+     *
+     * @param  Collection<string, RouteDemandPool>  $poolsByCorridor
      */
-    private function allocateOneStopTransit(GameMatch $match, Collection $boarding, array $scheduledTypes): void
+    private function allocateOneStopTransit(GameMatch $match, Collection $boarding, array $scheduledTypes, Collection $poolsByCorridor): void
     {
+        $timeScale = max(0.0167, (float) $match->effectiveTimeScale());
+        $now = now();
+        // Convert realistic 45..240 game-minute connecting hub wave via effectiveTimeScale()
+        // (lower grace = 45 game mins back for active boarding flights; upper cap = 240 game mins ahead)
+        $minWindowRealSec = max(2, (int) round((45.0 * 60.0) / $timeScale));
+        $maxWindowRealSec = max($minWindowRealSec + 10, (int) round((240.0 * 60.0) / $timeScale));
+
         $connectingOut = $match->flights()
             ->with(['airline', 'airlineAirplane.airplane', 'originAirport.ownerAirline', 'destinationAirport'])
             ->whereIn('status', [FlightStatusEnum::SCHEDULED, FlightStatusEnum::BOARDING])
             ->whereIn('flight_type', $scheduledTypes)
-            ->whereBetween('departed_at', [now()->subMinute(), now()->addMinutes(5)])
+            ->whereBetween('departed_at', [$now->copy()->subSeconds($minWindowRealSec), $now->copy()->addSeconds($maxWindowRealSec)])
             ->get()
             ->groupBy('origin_match_airport_id');
 
@@ -809,10 +893,8 @@ class DemandAndCompetitionEngine
                     continue;
                 }
 
-                $pool = RouteDemandPool::where('game_match_id', $match->id)
-                    ->where('origin_match_airport_id', $leg1->origin_match_airport_id)
-                    ->where('destination_match_airport_id', $leg2->destination_match_airport_id)
-                    ->first();
+                /** @var RouteDemandPool|null $pool */
+                $pool = $poolsByCorridor->get("{$leg1->origin_match_airport_id}:{$leg2->destination_match_airport_id}");
 
                 if (! $pool) {
                     continue;
@@ -838,7 +920,9 @@ class DemandAndCompetitionEngine
                         $leg1->transit_pax += $transitPax;
                         $leg2->booked_eco += $transitPax;
                         $leg2->transit_pax += $transitPax;
-                        $pool->decrement('economy_pax', $transitPax);
+                        $pool->economy_pax = max(0, (int) $pool->economy_pax - $transitPax);
+                        $pool->last_regenerated_game_min = (int) $match->game_clock_minutes;
+                        $pool->save();
 
                         $transitFee = (int) round($transitPax * ($hub->default_transit_fee_per_pax ?: config('game.neutral_airport.transit_fee_per_pax', 28)));
                         if ($hub->ownerAirline && $hub->owner_airline_id !== $leg1->airline_id && $transitFee > 0) {
@@ -871,7 +955,9 @@ class DemandAndCompetitionEngine
                         $leg1->transit_cargo_kg += $transitKg;
                         $leg2->booked_general_cargo_kg += $transitKg;
                         $leg2->transit_cargo_kg += $transitKg;
-                        $pool->decrement('general_cargo_kg', $transitKg);
+                        $pool->general_cargo_kg = max(0, (int) $pool->general_cargo_kg - $transitKg);
+                        $pool->last_regenerated_game_min = (int) $match->game_clock_minutes;
+                        $pool->save();
 
                         $tons = $transitKg / 1000.0;
                         $cargoTransitFee = (int) round($tons * ($hub->cargo_handling_fee ?: config('game.neutral_airport.transit_fee_per_ton', 95)));
@@ -893,6 +979,75 @@ class DemandAndCompetitionEngine
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Persists all changed RouteDemandPool rows in a single batched SQL CASE UPDATE statement
+     * (eliminates 300-380 individual per-row UPDATE queries every tick!).
+     *
+     * @param  array<int, array{economy_pax: int, business_pax: int, vip_pax: int, general_cargo_kg: int, express_cargo_kg: int}>  $dirtyUpdates
+     */
+    private function batchUpdateDemandPools(array $dirtyUpdates, int $gameClockMinutes): void
+    {
+        $nowStr = now()->toDateTimeString();
+
+        foreach (array_chunk($dirtyUpdates, 400, true) as $chunk) {
+            $ecoCases = [];
+            $bizCases = [];
+            $vipCases = [];
+            $genCases = [];
+            $expCases = [];
+            $ecoBindings = [];
+            $bizBindings = [];
+            $vipBindings = [];
+            $genBindings = [];
+            $expBindings = [];
+            $ids = [];
+
+            foreach ($chunk as $id => $vals) {
+                $ecoCases[] = 'WHEN ? THEN ?';
+                $ecoBindings[] = $id;
+                $ecoBindings[] = $vals['economy_pax'];
+
+                $bizCases[] = 'WHEN ? THEN ?';
+                $bizBindings[] = $id;
+                $bizBindings[] = $vals['business_pax'];
+
+                $vipCases[] = 'WHEN ? THEN ?';
+                $vipBindings[] = $id;
+                $vipBindings[] = $vals['vip_pax'];
+
+                $genCases[] = 'WHEN ? THEN ?';
+                $genBindings[] = $id;
+                $genBindings[] = $vals['general_cargo_kg'];
+
+                $expCases[] = 'WHEN ? THEN ?';
+                $expBindings[] = $id;
+                $expBindings[] = $vals['express_cargo_kg'];
+
+                $ids[] = $id;
+            }
+
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $sql = 'UPDATE route_demand_pools SET '
+                .'economy_pax = CASE id '.implode(' ', $ecoCases).' END, '
+                .'business_pax = CASE id '.implode(' ', $bizCases).' END, '
+                .'vip_pax = CASE id '.implode(' ', $vipCases).' END, '
+                .'general_cargo_kg = CASE id '.implode(' ', $genCases).' END, '
+                .'express_cargo_kg = CASE id '.implode(' ', $expCases).' END, '
+                .'last_regenerated_game_min = ?, updated_at = ? '
+                .'WHERE id IN ('.$placeholders.')';
+
+            DB::update($sql, array_merge(
+                $ecoBindings,
+                $bizBindings,
+                $vipBindings,
+                $genBindings,
+                $expBindings,
+                [$gameClockMinutes, $nowStr],
+                $ids
+            ));
         }
     }
 

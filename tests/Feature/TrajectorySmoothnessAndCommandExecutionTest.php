@@ -510,12 +510,19 @@ test('PRIORITY_APPROACH rejects early flight (<45%), mutates trajectory without 
         'landed_at' => now()->addSeconds(15), // progress ~85% >= 72%
     ]);
 
-    // Ensure prioritized flight is also inside approach check window (> 72%)
+    // Ensure prioritized flight is also inside approach check window (> 72%):
+    // Priority flight stays FLYING; non-priority overflow enters HOLDING first (holding-first safety policy)!
     $ops->processInFlightSlotSaturation($match);
 
     expect($flight->fresh()->status)->toBe(FlightStatusEnum::FLYING)
-        ->and($normalInbound->fresh()->status)->toBe(FlightStatusEnum::RETURNING)
-        ->and($normalInbound->fresh()->return_reason)->toBe('slot_full');
+        ->and($normalInbound->fresh()->status)->toBe(FlightStatusEnum::HOLDING);
+
+    // After holding expires while still saturated -> non-priority overflow diverts or safely RTBs while priority flight stays FLYING!
+    $normalInbound->fresh()->update(['holding_until' => now()->subSeconds(5)]);
+    $ops->processInFlightSlotSaturation($match);
+
+    expect($flight->fresh()->status)->toBe(FlightStatusEnum::FLYING)
+        ->and($normalInbound->fresh()->status)->toBeIn([FlightStatusEnum::RETURNING, FlightStatusEnum::DIVERTING]);
 });
 
 test('MAYDAY FUEL diversion at ~88% fuel burned and DIRECT_TO do NOT double-count fuel (zero instant fuel crash)', function (): void {

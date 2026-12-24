@@ -33,13 +33,15 @@
                 <div class="p-3 rounded-xl bg-base-200/70 border border-base-300 space-y-2">
                     <div class="font-black text-base-content">حقوق ترافیکی قرارداد (Traffic Rights)</div>
                     <div class="grid sm:grid-cols-2 gap-2">
-                        <label for="contract_pax_rights" class="flex items-center gap-2 p-2 rounded-lg border cursor-pointer {{ $passengerRights ? 'bg-sky-500/15 border-sky-500/50' : 'bg-base-100 border-base-300' }}">
+                        <label for="contract_pax_rights" class="flex items-center gap-2 p-2.5 rounded-lg border cursor-pointer min-h-[42px] {{ $passengerRights ? 'bg-sky-500/15 border-sky-500/50' : 'bg-base-100 border-base-300' }}">
                             <input wire:model.live="passengerRights" id="contract_pax_rights" type="checkbox" class="checkbox checkbox-info checkbox-sm" />
-                            <span class="font-bold">✈ حق پرواز مسافری و VIP</span>
+                            <x-icon name="plane" class="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0" />
+                            <span class="font-bold">حق پرواز مسافری و VIP</span>
                         </label>
-                        <label for="contract_cargo_rights" class="flex items-center gap-2 p-2 rounded-lg border cursor-pointer {{ $cargoRights ? 'bg-orange-500/15 border-orange-500/50' : 'bg-base-100 border-base-300' }}">
+                        <label for="contract_cargo_rights" class="flex items-center gap-2 p-2.5 rounded-lg border cursor-pointer min-h-[42px] {{ $cargoRights ? 'bg-orange-500/15 border-orange-500/50' : 'bg-base-100 border-base-300' }}">
                             <input wire:model.live="cargoRights" id="contract_cargo_rights" type="checkbox" class="checkbox checkbox-warning checkbox-sm" />
-                            <span class="font-bold">📦 حق پرواز باری (CARGO)</span>
+                            <x-icon name="box" class="w-4 h-4 text-orange-700 dark:text-orange-400 shrink-0" />
+                            <span class="font-bold">حق پرواز باری (CARGO)</span>
                         </label>
                     </div>
                     <x-input-error :messages="$errors->get('passengerRights')" />
@@ -47,44 +49,44 @@
 
                 @if($selectedDestAirport && $selectedDestAirport->isNeutral())
                     <div class="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/35 text-[11px] text-base-content/85">
-                        فرودگاه <strong>{{ $selectedDestAirport->airport->city_fa }}</strong> بی‌طرف دولتی است: قرارداد با تعرفه رسمی استاندارد (<span class="tabular-nums-ltr">${{ config('game.neutral_airport.landing_fee_per_ton', 14) }}/t</span> فرود، <span class="tabular-nums-ltr">${{ config('game.neutral_airport.pax_terminal_fee_per_pax', 28) }}</span> ترمینال مسافر و <span class="tabular-nums-ltr">${{ config('game.neutral_airport.cargo_handling_fee_per_ton', 95) }}/t</span> هندلینگ بار) بلافاصله تأیید می‌شود.
+                        فرودگاه <strong>{{ $selectedDestAirport->airport->city_fa }}</strong> بی‌طرف دولتی است: قرارداد با تعرفه رسمی استاندارد (<bdi dir="ltr" class="tabular-nums-ltr">${{ config('game.neutral_airport.landing_fee_per_ton', 14) }}/t</bdi> فرود، <bdi dir="ltr" class="tabular-nums-ltr">${{ config('game.neutral_airport.pax_terminal_fee_per_pax', 28) }}</bdi> ترمینال مسافر و <bdi dir="ltr" class="tabular-nums-ltr">${{ config('game.neutral_airport.cargo_handling_fee_per_ton', 95) }}/t</bdi> هندلینگ بار) بلافاصله تأیید می‌شود.
                     </div>
                 @endif
 
                 <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     <div>
                         <label for="contract_price" class="form-label">حق‌امتیاز اولیه ($)</label>
-                        <input wire:model="contractPrice" id="contract_price" type="number" min="{{ $guardrails['contract_price_min'] ?? 0 }}" max="{{ $guardrails['contract_price_max'] ?? 5000000 }}" step="25000" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
+                        <input wire:model="contractPrice" id="contract_price" type="number" min="{{ $guardrails['contract_price_min'] ?? 0 }}" max="{{ $guardrails['contract_price_max'] ?? 5000000 }}" step="25000" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px] tabular-nums-ltr" dir="ltr" />
                         <x-input-error :messages="$errors->get('contractPrice')" />
                     </div>
                     <div>
                         <label for="contract_slots" class="form-label">اسلات تخصیصی (۱–۸)</label>
-                        <input wire:model="allocatedSlots" id="contract_slots" type="number" min="1" max="8" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
+                        <input wire:model="allocatedSlots" id="contract_slots" type="number" min="1" max="8" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px] tabular-nums-ltr" dir="ltr" />
                         <x-input-error :messages="$errors->get('allocatedSlots')" />
                     </div>
                     <div>
                         <label for="contract_duration" class="form-label">مدت (۱۵–۱۸۰ روز)</label>
-                        <input wire:model="durationGameDays" id="contract_duration" type="number" min="{{ $guardrails['contract_min_game_days'] ?? 15 }}" max="{{ $guardrails['contract_max_game_days'] ?? 180 }}" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
+                        <input wire:model="durationGameDays" id="contract_duration" type="number" min="{{ $guardrails['contract_min_game_days'] ?? 15 }}" max="{{ $guardrails['contract_max_game_days'] ?? 180 }}" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px] tabular-nums-ltr" dir="ltr" />
                         <x-input-error :messages="$errors->get('durationGameDays')" />
                     </div>
                     <div>
-                        <label for="contract_landing_fee" class="form-label">عوارض فرود (${{ $guardrails['landing_fee_min_per_ton'] ?? 8 }}–${{ $guardrails['landing_fee_max_per_ton'] ?? 32 }}/t)</label>
-                        <input wire:model="landingFeePerTon" id="contract_landing_fee" type="number" min="{{ $guardrails['landing_fee_min_per_ton'] ?? 8 }}" max="{{ $guardrails['landing_fee_max_per_ton'] ?? 32 }}" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
+                        <label for="contract_landing_fee" class="form-label">عوارض فرود (<bdi dir="ltr" class="tabular-nums-ltr">${{ $guardrails['landing_fee_min_per_ton'] ?? 8 }}–${{ $guardrails['landing_fee_max_per_ton'] ?? 32 }}/t</bdi>)</label>
+                        <input wire:model="landingFeePerTon" id="contract_landing_fee" type="number" min="{{ $guardrails['landing_fee_min_per_ton'] ?? 8 }}" max="{{ $guardrails['landing_fee_max_per_ton'] ?? 32 }}" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px] tabular-nums-ltr" dir="ltr" />
                         <x-input-error :messages="$errors->get('landingFeePerTon')" />
                     </div>
                     <div>
-                        <label for="contract_land_disc" class="form-label">تخفیف فرود (0–50%)</label>
-                        <input wire:model="landingFeeDiscountPct" id="contract_land_disc" type="number" min="0" max="50" step="1" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
+                        <label for="contract_land_disc" class="form-label">تخفیف فرود (<bdi dir="ltr" class="tabular-nums-ltr">0–50%</bdi>)</label>
+                        <input wire:model="landingFeeDiscountPct" id="contract_land_disc" type="number" min="0" max="50" step="1" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px] tabular-nums-ltr" dir="ltr" />
                         <x-input-error :messages="$errors->get('landingFeeDiscountPct')" />
                     </div>
                     <div>
                         <label for="contract_pax_disc" class="form-label">تخفیف ترمینال مسافر (%)</label>
-                        <input wire:model="paxFeeDiscountPct" id="contract_pax_disc" type="number" min="0" max="50" step="1" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
+                        <input wire:model="paxFeeDiscountPct" id="contract_pax_disc" type="number" min="0" max="50" step="1" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px] tabular-nums-ltr" dir="ltr" />
                         <x-input-error :messages="$errors->get('paxFeeDiscountPct')" />
                     </div>
                     <div class="col-span-2 sm:col-span-3">
-                        <label for="contract_cargo_disc" class="form-label">تخفیف هندلینگ پایانه بار (0–50%)</label>
-                        <input wire:model="cargoFeeDiscountPct" id="contract_cargo_disc" type="number" min="0" max="50" step="1" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
+                        <label for="contract_cargo_disc" class="form-label">تخفیف هندلینگ پایانه بار (<bdi dir="ltr" class="tabular-nums-ltr">0–50%</bdi>)</label>
+                        <input wire:model="cargoFeeDiscountPct" id="contract_cargo_disc" type="number" min="0" max="50" step="1" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px] tabular-nums-ltr" dir="ltr" />
                         <x-input-error :messages="$errors->get('cargoFeeDiscountPct')" />
                     </div>
                 </div>
@@ -128,15 +130,25 @@
                     <div class="p-4 rounded-xl border {{ $myTurn ? 'bg-amber-500/10 border-amber-500/50' : 'bg-base-200/60 border-base-300' }} text-xs space-y-2.5">
                         <div class="flex items-center justify-between gap-2 flex-wrap">
                             <div class="flex items-center gap-1.5 flex-wrap">
-                                <span class="font-black text-sm text-base-content tabular-nums-ltr">{{ $c->code }}</span>
+                                <span class="font-black text-sm text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ $c->code }}</bdi></span>
                                 <span class="badge badge-sm {{ $c->status->badgeClass() }}">{{ $c->status->labelFa() }}</span>
-                                @if($c->passenger_rights)<span class="badge badge-xs badge-info font-bold">✈ مسافری/VIP</span>@endif
-                                @if($c->cargo_rights)<span class="badge badge-xs badge-warning text-slate-950 font-bold">📦 باری CARGO</span>@endif
+                                @if($c->passenger_rights)
+                                    <span class="badge badge-xs badge-info font-bold gap-1">
+                                        <x-icon name="plane" class="w-3 h-3 shrink-0" />
+                                        <span>مسافری/VIP</span>
+                                    </span>
+                                @endif
+                                @if($c->cargo_rights)
+                                    <span class="badge badge-xs badge-warning text-slate-950 font-bold gap-1">
+                                        <x-icon name="box" class="w-3 h-3 shrink-0" />
+                                        <span>باری CARGO</span>
+                                    </span>
+                                @endif
                                 @if($c->is_exclusive)<span class="badge badge-xs badge-secondary">انحصاری</span>@endif
                                 @if($c->is_reciprocal)<span class="badge badge-xs badge-outline">دوطرفه</span>@endif
-                                <span class="text-[11px] text-base-content/60">دور {{ $c->negotiation_round }}</span>
+                                <span class="text-[11px] text-base-content/70">دور <bdi dir="ltr" class="tabular-nums-ltr">{{ $c->negotiation_round }}</bdi></span>
                             </div>
-                            <span class="text-[11px] text-base-content/70 flex items-center gap-1.5 flex-wrap">
+                            <span class="text-[11px] text-base-content/75 flex items-center gap-1.5 flex-wrap">
                                 <span>{{ $c->proposerAirline->name }}</span>
                                 <x-ai-badge :airline="$c->proposerAirline" compact />
                                 <span>↔</span>
@@ -148,10 +160,10 @@
                         </div>
 
                         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-base-100/80 rounded-lg p-2.5 border border-base-300/60">
-                            <div><span class="text-base-content/60">حق‌امتیاز:</span> <strong class="text-amber-700 dark:text-amber-400 tabular-nums-ltr">${{ number_format($c->contract_price) }}</strong></div>
-                            <div><span class="text-base-content/60">فرود MTOW:</span> <strong class="text-base-content tabular-nums-ltr">${{ $c->landing_fee_per_ton }}/t</strong></div>
-                            <div><span class="text-base-content/60">اسلات / مدت:</span> <strong class="text-base-content tabular-nums-ltr">{{ $c->allocated_slots ?? 2 }} • {{ $c->duration_game_days }}d</strong></div>
-                            <div><span class="text-base-content/60">تخفیف‌ها:</span> <strong class="text-emerald-700 dark:text-emerald-400 tabular-nums-ltr">{{ (int) $c->landing_fee_discount_pct }}%/{{ (int) $c->pax_fee_discount_pct }}%/{{ (int) $c->cargo_fee_discount_pct }}%</strong></div>
+                            <div><span class="text-base-content/70">حق‌امتیاز:</span> <strong class="text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($c->contract_price) }}</bdi></strong></div>
+                            <div><span class="text-base-content/70">فرود MTOW:</span> <strong class="text-base-content tabular-nums-ltr"><bdi dir="ltr">${{ $c->landing_fee_per_ton }}/t</bdi></strong></div>
+                            <div><span class="text-base-content/70">اسلات / مدت:</span> <strong class="text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ $c->allocated_slots ?? 2 }} • {{ $c->duration_game_days }}d</bdi></strong></div>
+                            <div><span class="text-base-content/70">تخفیف‌ها:</span> <strong class="text-emerald-700 dark:text-emerald-400 tabular-nums-ltr"><bdi dir="ltr">{{ (int) $c->landing_fee_discount_pct }}%/{{ (int) $c->pax_fee_discount_pct }}%/{{ (int) $c->cargo_fee_discount_pct }}%</bdi></strong></div>
                         </div>
 
                         @if($c->notes)
@@ -162,7 +174,7 @@
                         @endif
 
                         <div class="flex items-center justify-between gap-2 pt-1 flex-wrap">
-                            <div class="text-[11px] text-base-content/65">
+                            <div class="text-[11px] text-base-content/70">
                                 @if($myTurn)
                                     <span class="text-amber-700 dark:text-amber-400 font-black">نوبت تصمیم شماست!</span>
                                 @elseif(in_array($c->status->value, ['pending', 'countered'], true))
@@ -173,22 +185,31 @@
                             <div class="flex flex-wrap gap-1.5">
                                 @if($myTurn)
                                     <button type="button" wire:click="acceptContract({{ $c->id }})" wire:loading.attr="disabled"
-                                            class="btn btn-xs btn-success font-bold min-h-[36px]">✓ قبول و امضا</button>
+                                            class="btn btn-xs btn-success font-bold min-h-[38px] gap-1">
+                                        <x-icon name="check" class="w-3.5 h-3.5 shrink-0" />
+                                        <span>قبول و امضا</span>
+                                    </button>
                                     <button type="button" wire:click="openCounter({{ $c->id }})"
-                                            class="btn btn-xs btn-info font-bold min-h-[36px]">⇄ پیشنهاد متقابل</button>
+                                            class="btn btn-xs btn-info font-bold min-h-[38px] gap-1">
+                                        <x-icon name="scale" class="w-3.5 h-3.5 shrink-0" />
+                                        <span>پیشنهاد متقابل</span>
+                                    </button>
                                     <button type="button" wire:click="rejectContract({{ $c->id }})" wire:loading.attr="disabled"
-                                            class="btn btn-xs btn-error btn-outline min-h-[36px]">✕ رد</button>
+                                            class="btn btn-xs btn-error btn-outline min-h-[38px] gap-1">
+                                        <x-icon name="close" class="w-3.5 h-3.5 shrink-0" />
+                                        <span>رد</span>
+                                    </button>
                                 @elseif($c->status->value === 'active')
-                                    <a href="{{ route('match.operations', $match) }}" wire:navigate class="btn btn-xs btn-warning text-slate-950 font-black min-h-[36px]">ثبت خط پروازی</a>
+                                    <a href="{{ route('match.operations', $match) }}" wire:navigate class="btn btn-xs btn-warning text-slate-950 font-black min-h-[38px]">ثبت خط پروازی</a>
                                     <button type="button" wire:click="breach({{ $c->id }})"
                                             wire:confirm="لغو یک‌طرفه جریمه مالی (حداقل ${{ number_format($breachPenaltyMin) }}) و افت ۱۵ امتیازی دیپلماسی دارد. مطمئن هستید؟"
-                                            class="btn btn-xs btn-ghost text-red-700 dark:text-rose-400 min-h-[36px]">لغو یک‌طرفه</button>
+                                            class="btn btn-xs btn-ghost text-red-700 dark:text-rose-400 min-h-[38px]">لغو یک‌طرفه</button>
                                 @endif
                             </div>
                         </div>
                     </div>
                 @empty
-                    <div class="text-center text-xs text-base-content/65 py-10 bg-base-200/40 rounded-xl">
+                    <div class="text-center text-xs text-base-content/70 py-10 bg-base-200/40 rounded-xl">
                         هنوز هیچ قراردادی ندارید. از فرم سمت راست اولین حقوق پروازی مسافری یا باری خود را ثبت کنید!
                     </div>
                 @endforelse
@@ -284,7 +305,7 @@
                     <x-icon name="ban" class="w-5 h-5" />
                     <span>تحریم حریم هوایی و فرودگاهی (پویا)</span>
                 </h2>
-                <span class="text-[11px] text-base-content/65">هزینه پویا بر اساس Net Worth، قراردادها، هاب و اتحاد</span>
+                <span class="text-[11px] text-base-content/70">هزینه پویا بر اساس Net Worth، قراردادها، هاب و اتحاد</span>
             </div>
 
             <form wire:submit="imposeSanction"
@@ -310,7 +331,7 @@
                             class="btn btn-error btn-sm font-black min-h-[42px]">
                         <span wire:loading.remove wire:target="imposeSanction">
                             @if($sanctionQuote && $sanctionQuote['can_impose'])
-                                اعمال تحریم (<span class="tabular-nums-ltr">${{ number_format($sanctionQuote['total_cost']) }}</span>)
+                                اعمال تحریم (<bdi dir="ltr" class="tabular-nums-ltr">${{ number_format($sanctionQuote['total_cost']) }}</bdi>)
                             @else
                                 اعمال تحریم (۶ ساعت)
                             @endif
@@ -325,8 +346,8 @@
                     @else
                         <div class="p-3 rounded-xl bg-base-200/80 border border-base-300 space-y-1 text-[11px]">
                             <div class="flex items-center justify-between font-black">
-                                <span>مجموع هزینه پویا (و افت {{ $sanctionQuote['diplomatic_hit'] }}- امتیاز دیپلماسی):</span>
-                                <span class="text-red-700 dark:text-rose-400 tabular-nums-ltr">${{ number_format($sanctionQuote['total_cost']) }}</span>
+                                <span>مجموع هزینه پویا (و افت <bdi dir="ltr" class="tabular-nums-ltr">-{{ $sanctionQuote['diplomatic_hit'] }}</bdi> امتیاز دیپلماسی):</span>
+                                <span class="text-red-700 dark:text-rose-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($sanctionQuote['total_cost']) }}</bdi></span>
                             </div>
                         </div>
                     @endif
@@ -344,21 +365,21 @@
                             <div class="text-base-content">
                                 <strong>{{ $s->imposer->name }}</strong> ← تحریم علیه <strong>{{ $s->target->name }}</strong>
                             </div>
-                            <div class="text-[10px] text-base-content/70 flex flex-wrap items-center gap-2">
-                                <span class="text-red-700 dark:text-rose-400 font-bold tabular-nums-ltr">تا {{ \Morilog\Jalali\Jalalian::fromCarbon($s->ends_at)->format('H:i') }}</span>
+                            <div class="text-[10px] text-base-content/75 flex flex-wrap items-center gap-2">
+                                <span class="text-red-700 dark:text-rose-400 font-bold tabular-nums-ltr">تا <bdi dir="ltr">{{ \Morilog\Jalali\Jalalian::fromCarbon($s->ends_at)->format('H:i') }}</bdi></span>
                                 @if($s->reason)<span class="truncate">• {{ $s->reason }}</span>@endif
                             </div>
                         </div>
                         @if($isMine && $lq && $lq['can_lift'])
                             <button type="button" wire:click="liftSanction({{ $s->id }})"
                                     wire:confirm="لغو زودهنگام تحریم با هزینه ${{ number_format($lq['total_cost']) }}؟"
-                                    class="btn btn-xs btn-outline btn-warning min-h-[36px] shrink-0 font-bold">
-                                لغو تحریم (${{ number_format($lq['total_cost']) }})
+                                    class="btn btn-xs btn-outline btn-warning min-h-[38px] shrink-0 font-bold">
+                                لغو تحریم (<bdi dir="ltr" class="tabular-nums-ltr">${{ number_format($lq['total_cost']) }}</bdi>)
                             </button>
                         @endif
                     </div>
                 @empty
-                    <div class="text-base-content/60 text-center py-3 bg-base-200/40 rounded-xl">هیچ تحریم فعالی وجود ندارد.</div>
+                    <div class="text-base-content/70 text-center py-3 bg-base-200/40 rounded-xl">هیچ تحریم فعالی وجود ندارد.</div>
                 @endforelse
             </div>
         </div>
@@ -366,14 +387,18 @@
 
     <!-- Accessible Counter-Offer Modal (Strict Traffic Rights + Real Tariff Discounts, ZERO Revenue Share!) -->
     @if($counterContractId)
-        <div class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
+        <div class="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
              role="dialog" aria-modal="true" aria-labelledby="counter-modal-title"
              x-data
+             x-init="$nextTick(() => $refs.counterModalCard?.focus())"
              x-on:keydown.escape.window="$wire.closeCounter()"
              wire:click.self="closeCounter">
-            <div class="bg-base-100 text-base-content border border-info/50 rounded-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4 shadow-2xl text-xs">
+            <div x-ref="counterModalCard" tabindex="-1" class="bg-base-100 text-base-content border border-info/50 rounded-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4 shadow-2xl text-xs focus:outline-none">
                 <div class="flex items-center justify-between gap-2">
-                    <h3 id="counter-modal-title" class="font-black text-base text-sky-700 dark:text-cyan-400">⇄ ارسال پیشنهاد متقابل (Counter-Offer)</h3>
+                    <h3 id="counter-modal-title" class="font-black text-base text-sky-700 dark:text-cyan-400 flex items-center gap-1.5">
+                        <x-icon name="scale" class="w-4 h-4 shrink-0" />
+                        <span>ارسال پیشنهاد متقابل (Counter-Offer)</span>
+                    </h3>
                     <button type="button" wire:click="closeCounter" aria-label="بستن"
                             class="btn btn-sm btn-ghost btn-square min-h-[40px] min-w-[40px]">
                         <x-icon name="close" class="w-4 h-4" />
@@ -389,13 +414,15 @@
 
                 <form wire:submit="submitCounter" novalidate class="space-y-3">
                     <div class="grid grid-cols-2 gap-2">
-                        <label for="counter_pax_rights" class="flex items-center gap-2 p-2 rounded-lg border border-base-300 cursor-pointer">
+                        <label for="counter_pax_rights" class="flex items-center gap-2 p-2.5 rounded-lg border border-base-300 cursor-pointer min-h-[42px]">
                             <input wire:model="counterPassengerRights" id="counter_pax_rights" type="checkbox" class="checkbox checkbox-info checkbox-sm" />
-                            <span class="font-bold">✈ حق مسافری / VIP</span>
+                            <x-icon name="plane" class="w-4 h-4 text-sky-700 dark:text-cyan-400 shrink-0" />
+                            <span class="font-bold">حق مسافری / VIP</span>
                         </label>
-                        <label for="counter_cargo_rights" class="flex items-center gap-2 p-2 rounded-lg border border-base-300 cursor-pointer">
+                        <label for="counter_cargo_rights" class="flex items-center gap-2 p-2.5 rounded-lg border border-base-300 cursor-pointer min-h-[42px]">
                             <input wire:model="counterCargoRights" id="counter_cargo_rights" type="checkbox" class="checkbox checkbox-warning checkbox-sm" />
-                            <span class="font-bold">📦 حق باری CARGO</span>
+                            <x-icon name="box" class="w-4 h-4 text-orange-700 dark:text-orange-400 shrink-0" />
+                            <span class="font-bold">حق باری CARGO</span>
                         </label>
                     </div>
 

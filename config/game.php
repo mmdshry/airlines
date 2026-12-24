@@ -624,32 +624,32 @@ return [
     |--------------------------------------------------------------------------
     */
     'competition' => [
-        'softmax_lambda' => 3.2,
-        'walk_away_utility' => 0.42,
+        'softmax_lambda' => 4.6,
+        'walk_away_utility' => 0.72,
         'segments' => [
             'economy' => [
                 'max_price_ratio' => 1.35,
-                'beta' => 1.6,
+                'beta' => 2.4,
                 'weights' => ['price' => 0.55, 'quality' => 0.05, 'reputation' => 0.10, 'speed' => 0.10, 'frequency' => 0.15, 'airport' => 0.05],
             ],
             'business' => [
                 'max_price_ratio' => 1.60,
-                'beta' => 1.1,
+                'beta' => 1.6,
                 'weights' => ['price' => 0.25, 'quality' => 0.15, 'reputation' => 0.20, 'speed' => 0.25, 'frequency' => 0.10, 'airport' => 0.05],
             ],
             'vip' => [
                 'max_price_ratio' => 2.20,
-                'beta' => 0.7,
+                'beta' => 0.95,
                 'weights' => ['price' => 0.10, 'quality' => 0.35, 'reputation' => 0.25, 'speed' => 0.20, 'frequency' => 0.00, 'airport' => 0.10],
             ],
             'general_cargo' => [
                 'max_price_ratio' => 1.30,
-                'beta' => 1.7,
+                'beta' => 2.3,
                 'weights' => ['price' => 0.60, 'quality' => 0.10, 'reputation' => 0.10, 'speed' => 0.10, 'frequency' => 0.00, 'airport' => 0.10],
             ],
             'express_cargo' => [
                 'max_price_ratio' => 1.85,
-                'beta' => 0.9,
+                'beta' => 1.15,
                 'weights' => ['price' => 0.20, 'quality' => 0.25, 'reputation' => 0.20, 'speed' => 0.35, 'frequency' => 0.00, 'airport' => 0.00],
             ],
         ],

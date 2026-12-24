@@ -20,10 +20,21 @@
 
 :root[data-theme="night"] {
     color-scheme: dark;
+    /* Lift border contrast against base-100/base-200 while keeping high text contrast on bg-base-300 */
+    --color-base-300: oklch(33% 0.036 260);
 }
 
 :root[data-theme="corporate"] {
     color-scheme: light;
+    /* Darkened semantic fills so white content passes WCAG AA >= 4.5:1 (6.1:1 - 6.4:1) */
+    --color-primary: oklch(48% 0.165 246);
+    --color-primary-content: oklch(100% 0 0);
+    --color-info: oklch(47% 0.125 224);
+    --color-info-content: oklch(100% 0 0);
+    --color-success: oklch(46% 0.155 152);
+    --color-success-content: oklch(100% 0 0);
+    --color-accent: oklch(47% 0.115 184);
+    --color-accent-content: oklch(100% 0 0);
 }
 
 [x-cloak] {
@@ -32,11 +43,32 @@
 
 html {
     font-family: var(--font-sans);
+    scroll-padding-top: 6.5rem;
+}
+
+/* Prevent DaisyUI v5 fixed-height badge clipping on multi-word Persian strings */
+.badge {
+    height: auto;
+    min-height: var(--size);
+    padding-block: 0.125rem;
+    line-height: 1.35;
 }
 
 /* Keep checkboxes crisp & square in both night and corporate themes */
 .checkbox {
     border-radius: 0.375rem !important;
+}
+
+/* Ensure explicit <bdi dir="ltr"> spans stay isolated LTR in Persian RTL */
+bdi[dir="ltr"] {
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+
+/* Fix DaisyUI 5 .range inverted yellow track fill for dir="ltr" sliders inside <html dir="rtl"> */
+.range[dir="ltr"],
+[dir="ltr"] .range {
+    --range-dir: 1;
 }
 
 /* Accessible clean wrapping form labels (overrides DaisyUI v5 nowrap) */
@@ -128,6 +160,11 @@ dialog::backdrop {
     min-height: 340px;
 }
 
+.maplibregl-canvas {
+    width: 100% !important;
+    height: 100% !important;
+}
+
 @media (min-width: 640px) {
     .fr24-map-canvas {
         height: 60vh;
@@ -177,8 +214,22 @@ dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .fr24-pulse-dot {
-        animation: none;
+    html {
+        scroll-behavior: auto !important;
+    }
+
+    .fr24-pulse-dot,
+    .animate-pulse,
+    .animate-bounce,
+    .animate-ping {
+        animation: none !important;
+    }
+
+    *,
+    *::before,
+    *::after {
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }
 

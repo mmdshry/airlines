@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\AirlineAirplaneStatusEnum;
+use App\Enums\EmergencyTypeEnum;
 use App\Enums\FlightModeEnum;
 use App\Enums\FlightStatusEnum;
 use App\Enums\FlightSubModeEnum;
@@ -174,11 +175,13 @@ class FlightOperationsService
             $visM = (int) ($metar['visibility_m'] ?? 10000);
             $minVisM = $airport->minVisibilityMeters();
             if ($visM < $minVisM) {
+                $ilsLabel = str_replace('_', ' ', $airport->ilsCategory());
+
                 return [
                     'ok' => false,
                     'required_m' => $requiredM,
                     'available_m' => $availableM,
-                    'reason_fa' => "دید افقی فعلی فرودگاه {$iata} ({$visM} متر) کمتر از حداقل دید مجاز سیستم {$airport->ilsCategory()} ({$minVisM} متر) است.",
+                    'reason_fa' => "دید افقی فعلی فرودگاه {$iata} ({$visM} متر) کمتر از حداقل دید مجاز سیستم {$ilsLabel} ({$minVisM} متر) است.",
                 ];
             }
         }
@@ -1007,6 +1010,23 @@ class FlightOperationsService
             })
             ->get();
 
+        if ($schedules->isEmpty()) {
+            return;
+        }
+
+        // Preload currently occupied gates across all hubs in 1 query (eliminates 2*N queries on busy spawn ticks!)
+        $occupiedGatesByHub = [];
+        $activeGateRows = Flight::where('game_match_id', $match->id)
+            ->whereIn('status', [FlightStatusEnum::BOARDING, FlightStatusEnum::DELAYED, FlightStatusEnum::OFFBOARDING])
+            ->whereNotNull('assigned_gate_code')
+            ->get(['origin_match_airport_id', 'destination_match_airport_id', 'assigned_gate_code']);
+
+        foreach ($activeGateRows as $row) {
+            $code = (string) $row->assigned_gate_code;
+            $occupiedGatesByHub[(int) $row->origin_match_airport_id][] = $code;
+            $occupiedGatesByHub[(int) $row->destination_match_airport_id][] = $code;
+        }
+
         foreach ($schedules as $schedule) {
             $aircraft = $schedule->airlineAirplane;
             $contract = $schedule->routeContract;
@@ -1158,7 +1178,13 @@ class FlightOperationsService
                     'general_cargo_rate' => $cleanGen,
                     'express_cargo_rate' => $cleanExp,
                 ],
+                preloadedOccupiedOrigGates: $occupiedGatesByHub[(int) $origin->id] ?? [],
+                preloadedOccupiedDestGates: $occupiedGatesByHub[(int) $destination->id] ?? [],
             );
+
+            if ($flight->assigned_gate_code) {
+                $occupiedGatesByHub[(int) $origin->id][] = (string) $flight->assigned_gate_code;
+            }
 
             $layoutCfg = config("game.cabin_layouts.{$aircraft->cabin_layout->value}", ['turnaround_multiplier' => 1.0]);
             $turnaroundGameMins = (int) round($aircraft->airplane->turnaround_minutes * (float) ($layoutCfg['turnaround_multiplier'] ?? 1.0));
@@ -1179,7 +1205,7 @@ class FlightOperationsService
     {
         $now = now();
 
-        // 1. Technical delay check BEFORE pushback (strictly during GATE_BOARDING) -> then Boarding -> Taxi-Out
+        // 1. Technical & realistic operational/weather ground delay check BEFORE pushback (strictly during GATE_BOARDING) -> then Boarding -> Taxi-Out
         $dueTaxi = $match->flights()
             ->with(['airline', 'airlineAirplane.airplane', 'originAirport.airport', 'divertedToDiversionAirport'])
             ->whereIn('status', [FlightStatusEnum::BOARDING, FlightStatusEnum::DELAYED])
@@ -1188,51 +1214,91 @@ class FlightOperationsService
             ->where('taxi_out_at', '<=', $now)
             ->get();
 
+        $busyOriginCounts = [];
+        if ($dueTaxi->isNotEmpty() && (int) $match->game_clock_minutes > 0) {
+            $originIds = $dueTaxi->pluck('origin_match_airport_id')->unique()->all();
+            $busyOriginCounts = Flight::where('game_match_id', $match->id)
+                ->whereIn('origin_match_airport_id', $originIds)
+                ->whereIn('status', [FlightStatusEnum::BOARDING, FlightStatusEnum::DELAYED])
+                ->selectRaw('origin_match_airport_id, COUNT(*) as cnt')
+                ->groupBy('origin_match_airport_id')
+                ->pluck('cnt', 'origin_match_airport_id')
+                ->all();
+        }
+
         foreach ($dueTaxi as $fl) {
-            // Trigger condition-based technical delay ONLY while stationary at gate (NEVER after pushback/lineup!)
+            // Trigger condition-based technical delay OR mild operational/weather ground turnaround delay
+            // ONLY while stationary at gate (NEVER after pushback/lineup!)
             if ($fl->status === FlightStatusEnum::BOARDING && $fl->airlineAirplane) {
                 $condition = (float) $fl->airlineAirplane->condition;
+                $delayGameMins = 0;
+                $delayReason = '';
+                $isNeglectDelay = false;
+
                 if ($condition < 70.0) {
                     $delayProb = $condition < 50.0 ? 28 : 9;
                     if (random_int(1, 100) <= $delayProb) {
                         $delayGameMins = random_int(15, 45);
-                        $timeScale = max(0.0167, (float) $match->effectiveTimeScale());
-                        $delayRealSecs = max(10, (int) round(($delayGameMins * 60.0) / $timeScale));
-                        $shiftedTraj = $this->trajectoryBuilder->shiftTrajectoryForPause($fl, $delayRealSecs);
-                        if (empty($shiftedTraj['segments'])) {
-                            $shiftedTraj = $this->shiftTrajectoryBySeconds($fl->trajectory_json, $delayRealSecs);
-                        }
-
-                        $fl->update([
-                            'status' => FlightStatusEnum::DELAYED,
-                            'flight_phase' => 'onboarding',
-                            'delay_minutes' => ((int) $fl->delay_minutes) + $delayGameMins,
-                            'delay_reason' => 'نقص فنی ناشی از افت سلامت هواپیما (نیاز به سرویس)',
-                            'trajectory_json' => ! empty($shiftedTraj) ? $shiftedTraj : $fl->trajectory_json,
-                            'taxi_out_at' => $fl->taxi_out_at?->copy()->addSeconds($delayRealSecs),
-                            'departed_at' => $fl->departed_at?->copy()->addSeconds($delayRealSecs),
-                            'airborne_at' => $fl->airborne_at?->copy()->addSeconds($delayRealSecs),
-                            'touchdown_at' => $fl->touchdown_at?->copy()->addSeconds($delayRealSecs),
-                            'arrived_gate_at' => $fl->arrived_gate_at?->copy()->addSeconds($delayRealSecs),
-                            'landed_at' => $fl->landed_at?->copy()->addSeconds($delayRealSecs),
-                        ]);
-
-                        if ($fl->airline) {
-                            $fl->airline->update(['reputation' => max(10.0, round($fl->airline->reputation - 0.8, 2))]);
-                        }
-
-                        MatchEvent::create([
-                            'game_match_id' => $match->id,
-                            'airline_id' => $fl->airline_id,
-                            'flight_id' => $fl->id,
-                            'type' => MatchEventTypeEnum::TECHNICAL_DELAY,
-                            'severity' => 'warning',
-                            'title_fa' => "تأخیر فنی پرواز {$fl->flight_number}",
-                            'description_fa' => "پرواز {$fl->flight_number} پیش از پوش‌بک در گیت به دلیل سلامت پایین هواپیما ({$condition}%) با {$delayGameMins} دقیقه تأخیر مواجه شد.",
-                        ]);
-
-                        continue;
+                        $delayReason = 'نقص فنی ناشی از افت سلامت هواپیما (نیاز به سرویس)';
+                        $isNeglectDelay = true;
                     }
+                } elseif ((int) $match->game_clock_minutes > 0 && (int) $fl->delay_minutes === 0 && $fl->flight_type !== FlightTypeEnum::FERRY && $fl->originAirport?->airport) {
+                    $origMetar = $this->weather->getHubMetar($match, $fl->originAirport->airport->iata_code);
+                    $phenom = strtoupper((string) ($origMetar['phenomenon'] ?? 'CAVOK'));
+                    $poorMetar = $phenom !== 'CAVOK' || (int) ($origMetar['wind_kts'] ?? 0) >= 18 || (int) ($origMetar['visibility_m'] ?? 9999) < 5000;
+                    $originBusy = ((int) ($busyOriginCounts[(int) $fl->origin_match_airport_id] ?? 0)) >= max(3, (int) ceil(max(1, (int) $fl->originAirport->max_slots) * 0.65));
+
+                    if ($poorMetar && random_int(1, 1000) <= 35) {
+                        $delayGameMins = random_int(10, 25);
+                        $delayReason = 'تأخیر عملیاتی ناشی از شرایط جوی فرودگاه مبدأ (METAR)';
+                    } elseif ($originBusy && random_int(1, 1000) <= 30) {
+                        $delayGameMins = random_int(10, 22);
+                        $delayReason = 'تأخیر ترافیک اپرون و صف تاکسی فرودگاه مبدأ';
+                    }
+                }
+
+                if ($delayGameMins > 0) {
+                    $timeScale = max(0.0167, (float) $match->effectiveTimeScale());
+                    $delayRealSecs = max(10, (int) round(($delayGameMins * 60.0) / $timeScale));
+                    $shiftedTraj = $this->trajectoryBuilder->shiftTrajectoryForPause($fl, $delayRealSecs);
+                    if (empty($shiftedTraj['segments'])) {
+                        $shiftedTraj = $this->shiftTrajectoryBySeconds($fl->trajectory_json, $delayRealSecs);
+                    }
+
+                    $fl->update([
+                        'status' => FlightStatusEnum::DELAYED,
+                        'flight_phase' => 'onboarding',
+                        'delay_minutes' => ((int) $fl->delay_minutes) + $delayGameMins,
+                        'delay_reason' => $delayReason,
+                        'trajectory_json' => ! empty($shiftedTraj) ? $shiftedTraj : $fl->trajectory_json,
+                        'taxi_out_at' => $fl->taxi_out_at?->copy()->addSeconds($delayRealSecs),
+                        'departed_at' => $fl->departed_at?->copy()->addSeconds($delayRealSecs),
+                        'airborne_at' => $fl->airborne_at?->copy()->addSeconds($delayRealSecs),
+                        'touchdown_at' => $fl->touchdown_at?->copy()->addSeconds($delayRealSecs),
+                        'arrived_gate_at' => $fl->arrived_gate_at?->copy()->addSeconds($delayRealSecs),
+                        'landed_at' => $fl->landed_at?->copy()->addSeconds($delayRealSecs),
+                    ]);
+                    GameTickEngine::invalidateFlightEvalCache($fl->id);
+
+                    if ($isNeglectDelay && $fl->airline) {
+                        $fl->airline->update(['reputation' => max(10.0, round($fl->airline->reputation - 0.8, 2))]);
+                    }
+
+                    MatchEvent::create([
+                        'game_match_id' => $match->id,
+                        'airline_id' => $fl->airline_id,
+                        'flight_id' => $fl->id,
+                        'type' => MatchEventTypeEnum::TECHNICAL_DELAY,
+                        'severity' => 'warning',
+                        'title_fa' => $isNeglectDelay
+                            ? "تأخیر فنی پرواز {$fl->flight_number}"
+                            : "تأخیر عملیاتی پرواز {$fl->flight_number}",
+                        'description_fa' => $isNeglectDelay
+                            ? "پرواز {$fl->flight_number} پیش از پوش‌بک در گیت به دلیل سلامت پایین هواپیما ({$condition}%) با {$delayGameMins} دقیقه تأخیر مواجه شد."
+                            : "پرواز {$fl->flight_number} پیش از پوش‌بک به علت {$delayReason} با {$delayGameMins} دقیقه تأخیر مواجه شد.",
+                    ]);
+
+                    continue;
                 }
             }
 
@@ -1254,17 +1320,21 @@ class FlightOperationsService
             ])
             ->get();
 
+        $telemetryBatch = [];
+
         foreach ($airborne as $fl) {
             $isReturning = $fl->status === FlightStatusEnum::RETURNING;
             $isDiverting = $fl->status === FlightStatusEnum::DIVERTING;
-            $state = $this->evaluator->evaluate($fl, $now);
+            $state = GameTickEngine::evaluateFlightCached($fl, $now);
 
-            $updates = [
-                'live_vs_fpm' => (int) ($state['vs_fpm'] ?? 0),
-                'live_gs_kts' => max(0, (int) ($state['gs_kts'] ?? 0)),
-                'live_ias_kts' => max(0, (int) ($state['ias_kts'] ?? 0)),
-                'live_mach' => round(max(0.0, min(9.999, (float) ($state['mach'] ?? 0.0))), 3),
-            ];
+            $nextVs = (int) ($state['vs_fpm'] ?? 0);
+            $nextGs = max(0, (int) ($state['gs_kts'] ?? 0));
+            $nextIas = max(0, (int) ($state['ias_kts'] ?? 0));
+            $nextMach = round(max(0.0, min(9.999, (float) ($state['mach'] ?? 0.0))), 3);
+            $nextFir = $fl->last_fir_iata;
+            $nextStatus = $fl->status->value;
+            $nextPhase = (string) ($fl->flight_phase ?? 'cruise');
+            $prevPhase = $nextPhase;
 
             $progress = (float) ($state['progress'] ?? 0.0);
 
@@ -1280,7 +1350,7 @@ class FlightOperationsService
                     $toFreq = $nextRwy['frequencies']['center'] ?? '132.450';
 
                     $this->atc->emitFirHandoff($fl, $fromCenter, $toCenterEn, $toCenterFa, $toFreq, $fir['country_fa']);
-                    $updates['last_fir_iata'] = $fir['iata'];
+                    $nextFir = $fir['iata'];
                 }
             }
 
@@ -1292,30 +1362,66 @@ class FlightOperationsService
 
             if (in_array($fl->status, [FlightStatusEnum::FLYING, FlightStatusEnum::RETURNING, FlightStatusEnum::DIVERTING], true) && $fl->touchdown_at && $fl->arrived_gate_at) {
                 if ($now->gte($fl->arrived_gate_at)) {
-                    $this->atc->emitApproachAndLandingClearance($fl, $isReturning, $diversionAtcTarget);
-                    $this->atc->emitTaxiInClearance($fl, $isReturning, $diversionAtcTarget);
-                    $this->atc->emitOffboarding($fl, $isReturning, $diversionAtcTarget);
-                    $updates['status'] = FlightStatusEnum::OFFBOARDING;
-                    $updates['flight_phase'] = 'offboarding';
+                    if ($prevPhase !== 'offboarding') {
+                        if (! in_array($prevPhase, ['landing', 'taxi_in'], true)) {
+                            $this->atc->emitApproachAndLandingClearance($fl, $isReturning, $diversionAtcTarget);
+                        }
+                        if ($prevPhase !== 'taxi_in') {
+                            $this->atc->emitTaxiInClearance($fl, $isReturning, $diversionAtcTarget);
+                        }
+                        $this->atc->emitOffboarding($fl, $isReturning, $diversionAtcTarget);
+                    }
+                    $nextStatus = FlightStatusEnum::OFFBOARDING->value;
+                    $nextPhase = 'offboarding';
                 } elseif ($now->gte($fl->touchdown_at->copy()->addSeconds(3))) {
-                    $this->atc->emitApproachAndLandingClearance($fl, $isReturning, $diversionAtcTarget);
-                    $this->atc->emitTaxiInClearance($fl, $isReturning, $diversionAtcTarget);
-                    $updates['flight_phase'] = 'taxi_in';
+                    if ($prevPhase !== 'taxi_in') {
+                        if ($prevPhase !== 'landing') {
+                            $this->atc->emitApproachAndLandingClearance($fl, $isReturning, $diversionAtcTarget);
+                        }
+                        $this->atc->emitTaxiInClearance($fl, $isReturning, $diversionAtcTarget);
+                    }
+                    $nextPhase = 'taxi_in';
                 } elseif ($now->gte($fl->touchdown_at->copy()->subSeconds(10))) {
-                    $this->atc->emitApproachAndLandingClearance($fl, $isReturning, $diversionAtcTarget);
-                    $updates['flight_phase'] = 'landing';
+                    if ($prevPhase !== 'landing') {
+                        $this->atc->emitApproachAndLandingClearance($fl, $isReturning, $diversionAtcTarget);
+                    }
+                    $nextPhase = 'landing';
                 } else {
-                    $updates['flight_phase'] = $isReturning
+                    $nextPhase = $isReturning
                         ? 'returning'
                         : ($isDiverting ? 'diverting' : $this->mapEvaluatorPhaseToKey((string) ($state['phase'] ?? 'ENROUTE_CRUISE')));
                 }
-            } elseif ($isReturning && $progress >= 0.88) {
+            } elseif ($isReturning && $progress >= 0.88 && $prevPhase !== 'landing') {
                 $this->atc->emitApproachAndLandingClearance($fl, true);
-            } elseif ($isDiverting && $progress >= 0.85) {
+                $nextPhase = 'landing';
+            } elseif ($isDiverting && $progress >= 0.85 && $prevPhase !== 'landing') {
                 $this->atc->emitApproachAndLandingClearance($fl, false, $diversionAtcTarget);
+                $nextPhase = 'landing';
             }
 
-            $fl->update($updates);
+            if (
+                $nextVs !== (int) $fl->live_vs_fpm
+                || $nextGs !== (int) $fl->live_gs_kts
+                || $nextIas !== (int) $fl->live_ias_kts
+                || abs($nextMach - (float) $fl->live_mach) >= 0.001
+                || $nextFir !== $fl->last_fir_iata
+                || $nextStatus !== $fl->status->value
+                || $nextPhase !== $prevPhase
+            ) {
+                $telemetryBatch[(int) $fl->id] = [
+                    'live_vs_fpm' => $nextVs,
+                    'live_gs_kts' => $nextGs,
+                    'live_ias_kts' => $nextIas,
+                    'live_mach' => $nextMach,
+                    'last_fir_iata' => $nextFir,
+                    'status' => $nextStatus,
+                    'flight_phase' => $nextPhase,
+                ];
+            }
+        }
+
+        if ($telemetryBatch !== []) {
+            $this->batchUpdateAirborneTelemetry($telemetryBatch);
         }
     }
 
@@ -1424,38 +1530,59 @@ class FlightOperationsService
     }
 
     /**
-     * Checks live operational slot saturation at destination airports for approaching FLYING flights.
-     * Note: flights with active emergency or priority approach are never forced RTB due to slot saturation!
+     * Checks live operational slot saturation at destination airports for approaching flights
+     * using a Holding-First, Fuel-Safe policy:
+     * 1. On first encounter with destination slot saturation (and sufficient holding fuel), enters HOLDING!
+     * 2. If already held or fuel is tight, diverts to the nearest fuel-reachable alternate airport.
+     * 3. NEVER forces RTB when remaining fuel < fuelNeededToOrigin + finalReserve!
+     * 4. Flights with active emergency or priority approach are always exempt.
      */
     public function processInFlightSlotSaturation(GameMatch $match): void
     {
-        $flying = $match->flights()
+        $inboundAll = $match->flights()
             ->with(['airline', 'airlineAirplane.airplane', 'originAirport.airport', 'destinationAirport.airport'])
-            ->where('status', FlightStatusEnum::FLYING)
+            ->whereIn('status', [FlightStatusEnum::FLYING, FlightStatusEnum::HOLDING])
             ->get();
 
-        if ($flying->isEmpty()) {
+        if ($inboundAll->isEmpty()) {
             return;
         }
 
+        $now = now();
         $approachProgress = (float) config('game.airspace.slot_approach_check_progress', 0.72);
         $graceSec = (int) config('game.airspace.slot_turnaround_grace_seconds', 60);
-        $cutoff = now()->subSeconds($graceSec);
+        $cutoff = $now->copy()->subSeconds($graceSec);
+        $holdMins = (int) config('game.atc_requests.holding_pattern_game_minutes', 8);
+        $holdBurnRatio = (float) config('game.fuel.holding_burn_ratio', 0.68);
 
-        $byDest = $flying->groupBy('destination_match_airport_id');
+        $byDest = $inboundAll->groupBy('destination_match_airport_id');
+        $destIds = $byDest->keys()->map(fn ($id) => (int) $id)->all();
+
+        // Compute base occupied slot counts for ALL active destination hubs in 1 single query!
+        $occupyingRows = Flight::where('game_match_id', $match->id)
+            ->where(function ($q) use ($destIds, $cutoff): void {
+                $q->where(fn ($s) => $s->whereIn('origin_match_airport_id', $destIds)->whereIn('status', [FlightStatusEnum::BOARDING, FlightStatusEnum::DELAYED, FlightStatusEnum::RETURNING]))
+                    ->orWhere(fn ($s) => $s->whereIn('destination_match_airport_id', $destIds)->where('status', FlightStatusEnum::OFFBOARDING))
+                    ->orWhere(fn ($s) => $s->whereIn('destination_match_airport_id', $destIds)->where('status', FlightStatusEnum::LANDED)->where('landed_at', '>=', $cutoff));
+            })
+            ->get(['origin_match_airport_id', 'destination_match_airport_id', 'status']);
+
+        $baseOccupiedByHub = [];
+        foreach ($occupyingRows as $row) {
+            if (in_array($row->status, [FlightStatusEnum::BOARDING, FlightStatusEnum::DELAYED, FlightStatusEnum::RETURNING], true)) {
+                $oid = (int) $row->origin_match_airport_id;
+                $baseOccupiedByHub[$oid] = ($baseOccupiedByHub[$oid] ?? 0) + 1;
+            } else {
+                $did = (int) $row->destination_match_airport_id;
+                $baseOccupiedByHub[$did] = ($baseOccupiedByHub[$did] ?? 0) + 1;
+            }
+        }
 
         foreach ($byDest as $destId => $inboundFlights) {
             /** @var MatchAirport $dest */
             $dest = $inboundFlights->first()->destinationAirport;
             $maxSlots = max(1, (int) $dest->max_slots);
-
-            $baseOccupied = Flight::where('game_match_id', $match->id)
-                ->where(function ($q) use ($destId, $cutoff): void {
-                    $q->where(fn ($s) => $s->where('origin_match_airport_id', $destId)->whereIn('status', [FlightStatusEnum::BOARDING, FlightStatusEnum::DELAYED, FlightStatusEnum::RETURNING]))
-                        ->orWhere(fn ($s) => $s->where('destination_match_airport_id', $destId)->where('status', FlightStatusEnum::OFFBOARDING))
-                        ->orWhere(fn ($s) => $s->where('destination_match_airport_id', $destId)->where('status', FlightStatusEnum::LANDED)->where('landed_at', '>=', $cutoff));
-                })
-                ->count();
+            $baseOccupied = (int) ($baseOccupiedByHub[(int) $destId] ?? 0);
 
             if (($baseOccupied + $inboundFlights->count()) <= $maxSlots) {
                 continue;
@@ -1488,12 +1615,111 @@ class FlightOperationsService
                     continue;
                 }
 
-                $pos = $this->evaluator->evaluate($flight);
-                if ($pos['progress'] >= $approachProgress || $flight->landed_at->lte(now())) {
+                $pos = GameTickEngine::evaluateFlightCached($flight, $now);
+                $inApproachZone = ((float) ($pos['progress'] ?? 0.0)) >= $approachProgress
+                    || $flight->status === FlightStatusEnum::HOLDING
+                    || ($flight->landed_at && $flight->landed_at->lte($now));
+
+                if (! $inApproachZone) {
+                    continue;
+                }
+
+                $hasFuelTracking = (int) $flight->fuel_loaded_kg > 0;
+                $fuel = $hasFuelTracking ? $this->safety->computeLiveFuelState($flight, $now) : null;
+                $remainingKg = $fuel !== null ? (int) $fuel['remaining_kg'] : PHP_INT_MAX;
+                $finalReserveKg = $fuel !== null ? (int) $fuel['final_reserve_kg'] : 0;
+                $fuelNeededToDestKg = $fuel !== null ? (int) $fuel['fuel_needed_to_dest_kg'] : 0;
+                $holdBurnKg = $fuel !== null
+                    ? (int) ceil(((float) $fuel['burn_kg_per_min']) * $holdBurnRatio * $holdMins)
+                    : 0;
+
+                $origAp = $flight->originAirport?->airport;
+                $plane = $flight->airlineAirplane?->airplane;
+                $distToOriginKm = $origAp
+                    ? max(50.0, $this->airspace->geodesicDistanceKm((float) $pos['lat'], (float) $pos['lng'], (float) $origAp->latitude, (float) $origAp->longitude))
+                    : (float) max(50, (int) $flight->distance_km);
+                $burnRate = max(0.15, (float) ($flight->fuel_burn_rate_kg_per_km ?: ($plane?->fuel_burn_kg_per_km ?? 3.0)));
+                $fuelNeededToOriginKg = (int) ceil($distToOriginKm * $burnRate * 1.05);
+
+                $canSafelyHold = ! $hasFuelTracking
+                    || $remainingKg >= ($fuelNeededToDestKg + $holdBurnKg + (int) round($finalReserveKg * 1.15));
+                $canSafelyRtb = ! $hasFuelTracking
+                    || $remainingKg >= ($fuelNeededToOriginKg + $finalReserveKg);
+
+                $slotHoldCount = (int) (($flight->atc_cooldowns_json['slot_hold_count'] ?? 0));
+
+                // 1. Holding-First: place approaching FLYING aircraft into HOLDING on first saturation encounter
+                if ($flight->status === FlightStatusEnum::FLYING && $slotHoldCount === 0 && $canSafelyHold) {
+                    try {
+                        app(AtcRequestService::class)->enterSlotSaturationHolding($flight, $holdMins);
+
+                        continue;
+                    } catch (\Throwable $e) {
+                        Log::warning("Slot-saturation holding fallback for flight {$flight->id}: {$e->getMessage()}");
+                    }
+                }
+
+                // Already actively holding with safe fuel and time remaining -> keep circling in hold!
+                if ($flight->status === FlightStatusEnum::HOLDING && $flight->holding_until?->isFuture() && $canSafelyHold) {
+                    continue;
+                }
+
+                // 2. Already held OR fuel is tight -> NEVER force RTB if remaining_kg < fuelNeededToOrigin + finalReserve!
+                //    Divert to nearest fuel-reachable alternate airport first!
+                $diverted = false;
+                if (! $canSafelyRtb || ! $canSafelyHold || $slotHoldCount >= 1 || $flight->status === FlightStatusEnum::HOLDING) {
+                    try {
+                        $emergencies = app(EmergencyDiversionService::class);
+                        $emgHint = ! $canSafelyHold ? EmergencyTypeEnum::MINIMUM_FUEL : null;
+                        $ranked = $emergencies->findRankedAlternateAirports($flight, $pos, $emgHint, ["hub:{$dest->id}"], 10);
+
+                        $bestAlt = null;
+                        foreach ($ranked as $cand) {
+                            if ($cand['is_fuel_reachable'] && ! $cand['notam_is_physical_hazard'] && ($cand['is_runway_suitable'] || ($cand['is_runway_marginal'] ?? false))) {
+                                $bestAlt = $cand;
+                                break;
+                            }
+                        }
+                        if ($bestAlt === null) {
+                            foreach ($ranked as $cand) {
+                                if ($cand['is_fuel_reachable'] && ! $cand['notam_is_physical_hazard']) {
+                                    $bestAlt = $cand;
+                                    break;
+                                }
+                            }
+                        }
+
+                        // If fuel cannot reach origin safely, ALWAYS divert to best reachable alternate (never RTB!).
+                        // If fuel CAN reach origin safely and origin itself is the closest/top choice, fall through to safe RTB.
+                        if ($bestAlt !== null) {
+                            $bestIsOriginHub = $bestAlt['type'] === 'hub' && (int) $bestAlt['id'] === (int) $flight->origin_match_airport_id;
+                            if (! $canSafelyRtb || ! $bestIsOriginHub) {
+                                if (! $canSafelyHold && $flight->emergency_type === null) {
+                                    $flight->update([
+                                        'emergency_type' => EmergencyTypeEnum::MINIMUM_FUEL,
+                                        'emergency_severity' => 'warning',
+                                        'emergency_started_at' => $now,
+                                    ]);
+                                }
+                                $emergencies->executeApprovedDiversion($flight->fresh(), (string) $bestAlt['type'], (int) $bestAlt['id']);
+                                $diverted = true;
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning("Slot-saturation alternate diversion fallback for flight {$flight->id}: {$e->getMessage()}");
+                    }
+                }
+
+                if ($diverted) {
+                    continue;
+                }
+
+                // 3. Safe RTB ONLY when fuel strictly covers origin return + full ICAO final reserve!
+                if ($canSafelyRtb) {
                     $this->initiateReturnToOrigin(
                         $flight,
                         'slot_full',
-                        "تکمیل بودن ظرفیت اسلات فرودگاه {$dest->airport->city_fa} ({$dest->airport->iata_code}) — بازگشت به مبدأ"
+                        "تکمیل بودن ظرفیت اسلات فرودگاه {$dest->airport->city_fa} ({$dest->airport->iata_code}) — بازگشت ایمن به مبدأ"
                     );
                 }
             }
@@ -1540,10 +1766,11 @@ class FlightOperationsService
             if (! $isPhysicalHazard && $fl->emergency_type?->isMayday()) {
                 continue;
             }
-            $this->initiateReturnToOrigin(
+            $this->initiateFuelSafeRtbOrDiversion(
                 $fl,
                 'notam_closure',
-                "بسته شدن کامل حریم هوایی {$closedAp->country_fa} تحت {$notam->notam_code} — بازگشت اضطراری به مبدأ"
+                "بسته شدن کامل حریم هوایی {$closedAp->country_fa} تحت {$notam->notam_code} — بازگشت اضطراری به مبدأ",
+                ["hub:{$closedHub->id}"]
             );
             $affected++;
         }
@@ -1577,7 +1804,12 @@ class FlightOperationsService
                 $reasonTxt = $reroute['path_blocked']
                     ? "محاصره کامل حریم هوایی پس از نوتام {$notam->notam_code} ({$closedAp->country_fa}) — بازگشت به مبدأ"
                     : "کمبود بُرد برای دور زدن نوتام {$notam->notam_code} ({$closedAp->country_fa}) — بازگشت به مبدأ";
-                $this->initiateReturnToOrigin($fl, 'notam_out_of_range', $reasonTxt);
+                $this->initiateFuelSafeRtbOrDiversion(
+                    $fl,
+                    'notam_out_of_range',
+                    $reasonTxt,
+                    ["hub:{$closedHub->id}", "hub:{$fl->destination_match_airport_id}"]
+                );
 
                 continue;
             }
@@ -1631,10 +1863,11 @@ class FlightOperationsService
             ->get();
 
         foreach ($directFlying as $fl) {
-            $this->initiateReturnToOrigin(
+            $this->initiateFuelSafeRtbOrDiversion(
                 $fl,
                 'mid_flight_sanction',
-                "اعمال تحریم هوایی توسط {$imposer->name} حین پرواز — بازگشت اضطراری به مبدأ"
+                "اعمال تحریم هوایی توسط {$imposer->name} حین پرواز — بازگشت اضطراری به مبدأ",
+                ["hub:{$fl->destination_match_airport_id}"]
             );
         }
 
@@ -1671,13 +1904,215 @@ class FlightOperationsService
                 $reasonTxt = $reroute['path_blocked']
                     ? "محاصره کامل حریم هوایی پس از بسته شدن آسمان {$zoneAp->country_fa} — بازگشت اضطراری به مبدأ"
                     : "کمبود بُرد هواپیما برای دور زدن کامل حریم هوایی {$zoneAp->country_fa} — بازگشت به مبدأ";
-                $this->initiateReturnToOrigin($fl, 'detour_out_of_range', $reasonTxt);
+                $this->initiateFuelSafeRtbOrDiversion(
+                    $fl,
+                    'detour_out_of_range',
+                    $reasonTxt,
+                    ["hub:{$imposerHub->id}", "hub:{$fl->destination_match_airport_id}"]
+                );
 
                 continue;
             }
 
             $this->applyMidFlightDetour($match, $fl, $target, $plane, $pos, $reroute, $zoneAp->country_fa, 'Sanction Airspace Closure');
         }
+    }
+
+    /**
+     * Fuel-safe RTB guard for NOTAM closures and mid-flight sanctions:
+     * Checks live fuel feasibility + origin accessibility before forcing RTB to origin.
+     * If remaining fuel cannot safely reach origin with ICAO final reserve (or origin itself is blocked),
+     * diverts to the nearest fuel-reachable safe alternate via EmergencyDiversionService instead of
+     * forcing an impossible fuel-exhaustion RTB!
+     *
+     * @param  array<int, string>  $excludeTargets
+     */
+    private function initiateFuelSafeRtbOrDiversion(
+        Flight $flight,
+        string $reasonCode,
+        string $reasonFa,
+        array $excludeTargets = [],
+    ): Flight {
+        $flight->loadMissing([
+            'gameMatch',
+            'airline',
+            'airlineAirplane.airplane',
+            'originAirport.airport',
+            'destinationAirport.airport',
+        ]);
+
+        if (! in_array($flight->status, [FlightStatusEnum::FLYING, FlightStatusEnum::HOLDING], true)) {
+            return $flight;
+        }
+
+        $now = now();
+        $match = $flight->gameMatch;
+        $airline = $flight->airline;
+        $plane = $flight->airlineAirplane?->airplane;
+        $origin = $flight->originAirport;
+
+        $pos = GameTickEngine::evaluateFlightCached($flight, $now);
+        $hasFuelTracking = (int) $flight->fuel_loaded_kg > 0;
+        $fuel = $hasFuelTracking ? $this->safety->computeLiveFuelState($flight, $now) : null;
+        $remainingKg = $fuel !== null ? (int) $fuel['remaining_kg'] : PHP_INT_MAX;
+        $finalReserveKg = $fuel !== null ? (int) $fuel['final_reserve_kg'] : 0;
+
+        $originBlocked = $origin === null
+            || $origin->activeNotam() !== null
+            || (
+                $origin->owner_airline_id !== null
+                && $origin->owner_airline_id !== $airline->id
+                && $this->contracts->isSanctionedBetween($match, $airline->id, $origin->owner_airline_id)
+            );
+
+        $returnPlan = ($plane && $origin)
+            ? $this->airspace->planRoute(
+                $match,
+                $airline,
+                ['lat' => (float) $pos['lat'], 'lng' => (float) $pos['lng']],
+                $origin,
+                $plane
+            )
+            : null;
+
+        if ($returnPlan !== null && ! empty($returnPlan['path_blocked'])) {
+            $originBlocked = true;
+        }
+
+        $origAp = $origin?->airport;
+        $distToOriginKm = $returnPlan !== null
+            ? max(50.0, (float) $returnPlan['actual_distance_km'])
+            : ($origAp
+                ? max(50.0, $this->airspace->geodesicDistanceKm((float) $pos['lat'], (float) $pos['lng'], (float) $origAp->latitude, (float) $origAp->longitude))
+                : (float) max(50, (int) $flight->distance_km));
+
+        $burnRate = max(0.15, (float) ($flight->fuel_burn_rate_kg_per_km ?: ($plane?->fuel_burn_kg_per_km ?? 3.0)));
+        $condition = (float) ($flight->airlineAirplane?->condition ?? 100.0);
+        $burnMult = $condition < (float) config('game.fuel.neglect_leak_condition_threshold', 25.0) ? 1.35 : 1.0;
+
+        $returnWindKts = ($plane && $origAp)
+            ? $this->weather->routeWindComponentKts(
+                $match,
+                (float) $pos['lat'],
+                (float) $pos['lng'],
+                (float) $origAp->latitude,
+                (float) $origAp->longitude,
+                (int) ($flight->cleared_cruise_alt_ft ?: $plane->cruise_altitude_ft)
+            )
+            : 0.0;
+        $speedKts = max(120.0, ((float) ($plane?->speed_kmh ?? 820)) * 0.539957);
+        $gsKts = max(90.0, $speedKts + $returnWindKts);
+        $windBurnRatio = max(0.78, min(1.40, $speedKts / $gsKts));
+        $fuelNeededToOriginKg = (int) ceil($distToOriginKm * $burnRate * $burnMult * $windBurnRatio * 1.05);
+
+        $canSafelyRtb = ! $originBlocked
+            && (! $hasFuelTracking || $remainingKg >= ($fuelNeededToOriginKg + $finalReserveKg));
+
+        if ($canSafelyRtb) {
+            return $this->initiateReturnToOrigin($flight, $reasonCode, $reasonFa);
+        }
+
+        // Fuel cannot safely cover RTB to origin (or origin itself is blocked) -> divert to nearest safe reachable alternate!
+        $excluded = $excludeTargets;
+        if ($origin !== null) {
+            $excluded[] = "hub:{$origin->id}";
+        }
+        $excluded = array_values(array_unique($excluded));
+
+        $emgType = ($fuel !== null && (($fuel['is_mayday'] ?? false) || $remainingKg < $fuelNeededToOriginKg))
+            ? EmergencyTypeEnum::MAYDAY_FUEL
+            : EmergencyTypeEnum::MINIMUM_FUEL;
+
+        try {
+            $emergencies = app(EmergencyDiversionService::class);
+            $ranked = $emergencies->findRankedAlternateAirports($flight, $pos, $emgType, $excluded, 15);
+            $bestAlt = $this->pickBestSafeAlternate($ranked);
+
+            if ($bestAlt !== null) {
+                $targetEmgType = (($bestAlt['has_notam'] ?? false) || ($bestAlt['is_sanctioned'] ?? false))
+                    ? EmergencyTypeEnum::MAYDAY_FUEL
+                    : $emgType;
+
+                try {
+                    $emergencies->initiateEmergencyDiversion(
+                        $flight->fresh(),
+                        (string) $bestAlt['type'],
+                        (int) $bestAlt['id'],
+                        $targetEmgType,
+                        'pilot_auto',
+                        $excluded
+                    );
+
+                    return $flight->fresh();
+                } catch (\Throwable $divErr) {
+                    Log::warning("Fuel-safe NOTAM/sanction emergency diversion fallback for flight {$flight->id}: {$divErr->getMessage()}");
+
+                    $freshFlight = $flight->fresh();
+                    $freshFlight->update([
+                        'emergency_type' => $freshFlight->emergency_type ?? $targetEmgType,
+                        'emergency_severity' => $targetEmgType->defaultSeverity(),
+                        'emergency_started_at' => $freshFlight->emergency_started_at ?? $now,
+                        'squawk_code' => $targetEmgType->isMayday() ? '7700' : $freshFlight->squawk_code,
+                    ]);
+
+                    return $emergencies->executeApprovedDiversion(
+                        $freshFlight->fresh(),
+                        (string) $bestAlt['type'],
+                        (int) $bestAlt['id']
+                    );
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning("Fuel-safe alternate search fallback for flight {$flight->id}: {$e->getMessage()}");
+        }
+
+        return $this->initiateReturnToOrigin($flight, $reasonCode, $reasonFa);
+    }
+
+    /**
+     * Picks the best fuel-reachable, non-hazard alternate airport from EmergencyDiversionService::findRankedAlternateAirports(),
+     * prioritizing open (non-NOTAM, non-sanctioned) airports with suitable runways first.
+     *
+     * @param  array<int, array<string, mixed>>  $ranked
+     * @return array<string, mixed>|null
+     */
+    private function pickBestSafeAlternate(array $ranked): ?array
+    {
+        foreach ($ranked as $cand) {
+            if (($cand['is_fuel_reachable'] ?? false)
+                && ! ($cand['notam_is_physical_hazard'] ?? false)
+                && ! ($cand['has_notam'] ?? false)
+                && ! ($cand['is_sanctioned'] ?? false)
+                && ($cand['is_runway_suitable'] ?? false)) {
+                return $cand;
+            }
+        }
+
+        foreach ($ranked as $cand) {
+            if (($cand['is_fuel_reachable'] ?? false)
+                && ! ($cand['notam_is_physical_hazard'] ?? false)
+                && ! ($cand['has_notam'] ?? false)
+                && ! ($cand['is_sanctioned'] ?? false)
+                && (($cand['is_runway_suitable'] ?? false) || ($cand['is_runway_marginal'] ?? false))) {
+                return $cand;
+            }
+        }
+
+        foreach ($ranked as $cand) {
+            if (($cand['is_fuel_reachable'] ?? false)
+                && ! ($cand['notam_is_physical_hazard'] ?? false)
+                && (($cand['is_runway_suitable'] ?? false) || ($cand['is_runway_marginal'] ?? false))) {
+                return $cand;
+            }
+        }
+
+        foreach ($ranked as $cand) {
+            if (($cand['is_fuel_reachable'] ?? false) && ! ($cand['notam_is_physical_hazard'] ?? false)) {
+                return $cand;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -1699,7 +2134,7 @@ class FlightOperationsService
             $match = $locked->gameMatch;
             $airline = $locked->airline;
             $plane = $locked->airlineAirplane->airplane;
-            $live = $this->evaluator->evaluate($locked);
+            $live = GameTickEngine::evaluateFlightCached($locked);
 
             $returnPlan = $this->airspace->planRoute(
                 $match,
@@ -1783,6 +2218,7 @@ class FlightOperationsService
                 'fuel_cost' => $locked->fuel_cost + $returnFuelCost,
                 'fuel_extra_burned_kg' => $nextExtraBurnedKg,
             ]);
+            GameTickEngine::invalidateFlightEvalCache($locked->id);
 
             $this->atc->emitGoAroundRtb($locked, $reasonFa);
 
@@ -1934,11 +2370,12 @@ class FlightOperationsService
         $dueLanding = $match->flights()
             ->with([
                 'airline.alliance',
+                'airline.wallet',
                 'airlineAirplane.airplane',
                 'airlineAirplane.activeSchedule',
-                'airlineAirplane.activeLease.lessorAirline',
+                'airlineAirplane.activeLease.lessorAirline.wallet',
                 'originAirport.airport',
-                'destinationAirport.ownerAirline',
+                'destinationAirport.ownerAirline.wallet',
                 'destinationAirport.airport',
                 'routeContract.targetAirline',
                 'freightOrder',
@@ -1967,9 +2404,11 @@ class FlightOperationsService
                 $originAirport = $flight->originAirport;
                 $destAirport = $flight->destinationAirport;
 
-                $this->atc->emitApproachAndLandingClearance($locked, false);
-                $this->atc->emitTaxiInClearance($locked, false);
-                $this->atc->emitOffboarding($locked, false);
+                if (! ($locked->status === FlightStatusEnum::OFFBOARDING && $locked->flight_phase === 'offboarding')) {
+                    $this->atc->emitApproachAndLandingClearance($locked, false);
+                    $this->atc->emitTaxiInClearance($locked, false);
+                    $this->atc->emitOffboarding($locked, false);
+                }
 
                 // Skill-based serious incident ONLY if condition was willfully neglected below danger threshold
                 if ($aircraft->condition < (float) config('game.maintenance.danger_threshold', 35.0)) {
@@ -2040,84 +2479,141 @@ class FlightOperationsService
                     (float) $match->global_fuel_index
                 );
 
-                // Deposit revenue under strict split categories
+                // Consolidate ALL itemized revenue & operating fee entries into 1 atomic wallet batch
+                // (preserves every exact itemized transaction row while cutting 8-14 wallet roundtrips to 1!)
+                $ledgerEntries = [];
+
                 if (! $isFerry && $gross > 0) {
                     if ($locked->flight_type?->isCharter()) {
                         $cat = $locked->isCargo() ? 'cargo_charter_revenue' : 'vip_charter_revenue';
                         $desc = $locked->isCargo()
                             ? "درآمد چارتِر باری {$locked->flight_number} (".number_format($locked->totalCargoKg()).' کیلو بار)'
                             : "درآمد چارتِر VIP {$locked->flight_number} ({$locked->booked_vip} مسافر VIP)";
-                        $this->finance->deposit($airline, $gross, $cat, $desc, ['flight_id' => $locked->id]);
+                        $ledgerEntries[] = [
+                            'airline' => $airline,
+                            'type' => 'deposit',
+                            'amount' => $gross,
+                            'category' => $cat,
+                            'description_fa' => $desc,
+                            'meta' => ['flight_id' => $locked->id],
+                        ];
                     } else {
                         if ($paxRev > 0) {
-                            $this->finance->deposit(
-                                $airline,
-                                $paxRev,
-                                'passenger_revenue',
-                                "درآمد بلیت مسافری {$locked->flight_number} (".($locked->booked_eco + $locked->booked_biz).' مسافر)',
-                                ['flight_id' => $locked->id]
-                            );
+                            $ledgerEntries[] = [
+                                'airline' => $airline,
+                                'type' => 'deposit',
+                                'amount' => $paxRev,
+                                'category' => 'passenger_revenue',
+                                'description_fa' => "درآمد بلیت مسافری {$locked->flight_number} (".($locked->booked_eco + $locked->booked_biz).' مسافر)',
+                                'meta' => ['flight_id' => $locked->id],
+                            ];
                         }
                         if ($vipRev > 0) {
-                            $this->finance->deposit(
-                                $airline,
-                                $vipRev,
-                                'vip_revenue',
-                                "درآمد صندلی VIP پرواز {$locked->flight_number} ({$locked->booked_vip} VIP)",
-                                ['flight_id' => $locked->id]
-                            );
+                            $ledgerEntries[] = [
+                                'airline' => $airline,
+                                'type' => 'deposit',
+                                'amount' => $vipRev,
+                                'category' => 'vip_revenue',
+                                'description_fa' => "درآمد صندلی VIP پرواز {$locked->flight_number} ({$locked->booked_vip} VIP)",
+                                'meta' => ['flight_id' => $locked->id],
+                            ];
                         }
                         if ($cargoRev > 0) {
-                            $this->finance->deposit(
-                                $airline,
-                                $cargoRev,
-                                'cargo_revenue',
-                                "درآمد حمل بار پرواز {$locked->flight_number} (".number_format($locked->totalCargoKg()).' کیلو بار)',
-                                ['flight_id' => $locked->id]
-                            );
+                            $ledgerEntries[] = [
+                                'airline' => $airline,
+                                'type' => 'deposit',
+                                'amount' => $cargoRev,
+                                'category' => 'cargo_revenue',
+                                'description_fa' => "درآمد حمل بار پرواز {$locked->flight_number} (".number_format($locked->totalCargoKg()).' کیلو بار)',
+                                'meta' => ['flight_id' => $locked->id],
+                            ];
                         }
                     }
                 }
 
-                // Settle destination airport fees (MTOW landing + Pax terminal + Cargo handling + Gate parking)
+                // Destination airport fees (MTOW landing + Pax terminal + Cargo handling + Gate parking)
                 $destOwner = ($destAirport->ownerAirline && $destAirport->owner_airline_id !== $airline->id)
                     ? $destAirport->ownerAirline
                     : null;
 
-                $this->settleAirportOrGovFee($airline, $destOwner, (int) $breakdown['mtow_landing_fee'], 'airport_landing_fee', "عوارض فرود MTOW پرواز {$locked->flight_number} در {$destAirport->airport->iata_code}");
-                $this->settleAirportOrGovFee($airline, $destOwner, (int) $breakdown['pax_terminal_fee'], 'pax_terminal_fee', "عوارض ترمینال مسافر {$locked->flight_number} در {$destAirport->airport->iata_code}");
-                $this->settleAirportOrGovFee($airline, $destOwner, (int) $breakdown['cargo_handling_fee'], 'cargo_handling_fee', "هزینه هندلینگ بار {$locked->flight_number} در {$destAirport->airport->iata_code}");
-                $this->settleAirportOrGovFee($airline, $destOwner, (int) $breakdown['gate_parking_fee'], 'gate_parking_fee', "هزینه پارکینگ گیت {$locked->flight_number} در {$destAirport->airport->iata_code}");
+                $this->pushAirportOrGovFeeEntries($ledgerEntries, $airline, $destOwner, (int) $breakdown['mtow_landing_fee'], 'airport_landing_fee', "عوارض فرود MTOW پرواز {$locked->flight_number} در {$destAirport->airport->iata_code}");
+                $this->pushAirportOrGovFeeEntries($ledgerEntries, $airline, $destOwner, (int) $breakdown['pax_terminal_fee'], 'pax_terminal_fee', "عوارض ترمینال مسافر {$locked->flight_number} در {$destAirport->airport->iata_code}");
+                $this->pushAirportOrGovFeeEntries($ledgerEntries, $airline, $destOwner, (int) $breakdown['cargo_handling_fee'], 'cargo_handling_fee', "هزینه هندلینگ بار {$locked->flight_number} در {$destAirport->airport->iata_code}");
+                $this->pushAirportOrGovFeeEntries($ledgerEntries, $airline, $destOwner, (int) $breakdown['gate_parking_fee'], 'gate_parking_fee', "هزینه پارکینگ گیت {$locked->flight_number} در {$destAirport->airport->iata_code}");
 
-                // Settle en-route navigation & passenger catering
+                // En-route navigation & passenger catering
                 if ((int) $breakdown['overflight_nav_fee'] > 0) {
-                    $this->finance->chargeOperational($airline, (int) $breakdown['overflight_nav_fee'], 'overflight_nav_fee', "عوارض ناوبری FIR پرواز {$locked->flight_number}");
+                    $ledgerEntries[] = [
+                        'airline' => $airline,
+                        'type' => 'withdraw',
+                        'amount' => (int) $breakdown['overflight_nav_fee'],
+                        'category' => 'overflight_nav_fee',
+                        'description_fa' => "عوارض ناوبری FIR پرواز {$locked->flight_number}",
+                        'meta' => [],
+                    ];
                 }
                 if ((int) $breakdown['catering_handling_cost'] > 0) {
-                    $this->finance->chargeOperational($airline, (int) $breakdown['catering_handling_cost'], 'catering_handling_cost', "هزینه کترینگ و خدمات کابین {$locked->flight_number}");
+                    $ledgerEntries[] = [
+                        'airline' => $airline,
+                        'type' => 'withdraw',
+                        'amount' => (int) $breakdown['catering_handling_cost'],
+                        'category' => 'catering_handling_cost',
+                        'description_fa' => "هزینه کترینگ و خدمات کابین {$locked->flight_number}",
+                        'meta' => [],
+                    ];
                 }
 
                 // Crew, Maintenance Reserve & Hull Insurance — Wet Lease lessor covers when wet-leased!
                 if (! empty($breakdown['is_wet_leased']) && ! empty($breakdown['lessor_airline_id']) && (int) $breakdown['wet_lease_lessor_covered_cost'] > 0) {
-                    $lessor = Airline::find((int) $breakdown['lessor_airline_id']);
+                    $lessor = $aircraft->activeLease?->lessorAirline;
+                    if (! $lessor || $lessor->id !== (int) $breakdown['lessor_airline_id']) {
+                        $lessor = Airline::with('wallet')->find((int) $breakdown['lessor_airline_id']);
+                    }
                     if ($lessor) {
-                        $this->finance->chargeOperational(
-                            $lessor,
-                            (int) $breakdown['wet_lease_lessor_covered_cost'],
-                            'crew_cost',
-                            "هزینه خدمه/تعمیرات/بیمه اجاره مرطوب (Wet Lease) پرواز {$locked->flight_number}"
-                        );
+                        $ledgerEntries[] = [
+                            'airline' => $lessor,
+                            'type' => 'withdraw',
+                            'amount' => (int) $breakdown['wet_lease_lessor_covered_cost'],
+                            'category' => 'crew_cost',
+                            'description_fa' => "هزینه خدمه/تعمیرات/بیمه اجاره مرطوب (Wet Lease) پرواز {$locked->flight_number}",
+                            'meta' => [],
+                        ];
                     }
                 } else {
                     if ((int) $breakdown['crew_cost'] > 0) {
-                        $this->finance->chargeOperational($airline, (int) $breakdown['crew_cost'], 'crew_cost', "هزینه خدمه پرواز {$locked->flight_number}");
+                        $ledgerEntries[] = [
+                            'airline' => $airline,
+                            'type' => 'withdraw',
+                            'amount' => (int) $breakdown['crew_cost'],
+                            'category' => 'crew_cost',
+                            'description_fa' => "هزینه خدمه پرواز {$locked->flight_number}",
+                            'meta' => [],
+                        ];
                     }
                     if ((int) $breakdown['maintenance_reserve_cost'] > 0) {
-                        $this->finance->chargeOperational($airline, (int) $breakdown['maintenance_reserve_cost'], 'maintenance_reserve', "ذخیره تعمیرات دوره‌ای {$locked->flight_number}");
+                        $ledgerEntries[] = [
+                            'airline' => $airline,
+                            'type' => 'withdraw',
+                            'amount' => (int) $breakdown['maintenance_reserve_cost'],
+                            'category' => 'maintenance_reserve',
+                            'description_fa' => "ذخیره تعمیرات دوره‌ای {$locked->flight_number}",
+                            'meta' => [],
+                        ];
                     }
                     if ((int) $breakdown['insurance_cost'] > 0) {
-                        $this->finance->chargeOperational($airline, (int) $breakdown['insurance_cost'], 'hull_insurance', "بیمه بدنه و مسئولیت {$locked->flight_number}");
+                        $ledgerEntries[] = [
+                            'airline' => $airline,
+                            'type' => 'withdraw',
+                            'amount' => (int) $breakdown['insurance_cost'],
+                            'category' => 'hull_insurance',
+                            'description_fa' => "بیمه بدنه و مسئولیت {$locked->flight_number}",
+                            'meta' => [],
+                        ];
                     }
+                }
+
+                if ($ledgerEntries !== []) {
+                    $this->finance->applyBatchEntries($ledgerEntries);
                 }
 
                 // Fuel was already deducted at takeoff; compute true net profit using actual fuel_cost + landed opex
@@ -2219,6 +2715,7 @@ class FlightOperationsService
             'arrived_gate_at' => $flight->arrived_gate_at?->copy()->addSeconds($extraRealSeconds),
             'landed_at' => $flight->landed_at?->copy()->addSeconds($extraRealSeconds),
         ]);
+        GameTickEngine::invalidateFlightEvalCache($flight->id);
 
         return $flight->fresh();
     }
@@ -2301,6 +2798,8 @@ class FlightOperationsService
         ?array $customOriginRunway = null,
         ?array $customOriginCoords = null,
         ?DiversionAirport $diversionOrigin = null,
+        ?array $preloadedOccupiedOrigGates = null,
+        ?array $preloadedOccupiedDestGates = null,
     ): Flight {
         $plane = $aircraft->airplane;
         $origAp = $origin->airport;
@@ -2331,8 +2830,8 @@ class FlightOperationsService
         );
 
         // Pick non-overlapping typed gate (P01..P12 for PASSENGER, C01..C04 for CARGO)
-        $occupiedOrigGates = $this->occupiedGatesAtHub($match, $origin->id);
-        $occupiedDestGates = $this->occupiedGatesAtHub($match, $destination->id);
+        $occupiedOrigGates = $preloadedOccupiedOrigGates ?? $this->occupiedGatesAtHub($match, $origin->id);
+        $occupiedDestGates = $preloadedOccupiedDestGates ?? $this->occupiedGatesAtHub($match, $destination->id);
         $origGate = $diversionOrigin
             ? ['gate_code' => 'REMOTE-1', 'coords' => [$oLng, $oLat], 'pushback_coords' => [$oLng, $oLat], 'pushback_node' => 'remote', 'heading_deg' => (float) ($origRunway['heading_deg'] ?? 0)]
             : $this->runways->pickAvailableGate($origAp->iata_code, $mode, $occupiedOrigGates);
@@ -2444,7 +2943,7 @@ class FlightOperationsService
                 return;
             }
 
-            $live = $this->evaluator->evaluate($locked);
+            $live = GameTickEngine::evaluateFlightCached($locked);
             $destIata = $locked->destinationAirport->airport->iata_code;
             $destMetar = $this->weather->getHubMetar($match, $destIata);
             $destRunway = $this->runways->selectActiveRunway($destIata, $destMetar);
@@ -2523,6 +3022,7 @@ class FlightOperationsService
                 'arrived_gate_at' => isset($rebuilt['arrived_gate_ms']) ? Carbon::createFromTimestampMs((int) $rebuilt['arrived_gate_ms'], config('app.timezone')) : $now->copy()->addSeconds(max(7, $newRemRealSecs - 2)),
                 'landed_at' => isset($rebuilt['end_ms']) ? Carbon::createFromTimestampMs((int) $rebuilt['end_ms'], config('app.timezone')) : $now->copy()->addSeconds($newRemRealSecs),
             ]);
+            GameTickEngine::invalidateFlightEvalCache($locked->id);
 
             $exitPrefix = ! empty($reroute['emergency_exit'])
                 ? "خروج فوری از نزدیک‌ترین مرز آزاد {$closedCountryFa} و تغییر مسیر پرواز {$locked->flight_number}"
@@ -2644,6 +3144,118 @@ class FlightOperationsService
         $paxRev = max(0, $gross - $vipRev);
 
         return [$paxRev, $vipRev, 0];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $entries
+     */
+    private function pushAirportOrGovFeeEntries(array &$entries, Airline $airline, ?Airline $hubOwner, int $amount, string $category, string $descFa): void
+    {
+        if ($amount <= 0) {
+            return;
+        }
+        if ($hubOwner) {
+            $entries[] = [
+                'airline' => $airline,
+                'type' => 'withdraw',
+                'amount' => $amount,
+                'category' => $category,
+                'description_fa' => $descFa,
+                'meta' => ['counterparty_airline_id' => $hubOwner->id],
+            ];
+            $entries[] = [
+                'airline' => $hubOwner,
+                'type' => 'deposit',
+                'amount' => $amount,
+                'category' => $category,
+                'description_fa' => $descFa,
+                'meta' => ['counterparty_airline_id' => $airline->id],
+            ];
+        } else {
+            $entries[] = [
+                'airline' => $airline,
+                'type' => 'withdraw',
+                'amount' => $amount,
+                'category' => $category,
+                'description_fa' => $descFa,
+                'meta' => [],
+            ];
+        }
+    }
+
+    /**
+     * Persists all airborne live telemetry & phase transitions in a single batched SQL CASE UPDATE
+     * (replaces 60-80 individual per-flight UPDATE queries every tick!).
+     *
+     * @param  array<int, array{live_vs_fpm: int, live_gs_kts: int, live_ias_kts: int, live_mach: float, last_fir_iata: ?string, status: string, flight_phase: string}>  $batch
+     */
+    private function batchUpdateAirborneTelemetry(array $batch): void
+    {
+        $nowStr = now()->toDateTimeString();
+
+        foreach (array_chunk($batch, 250, true) as $chunk) {
+            $vsCases = [];
+            $gsCases = [];
+            $iasCases = [];
+            $machCases = [];
+            $firCases = [];
+            $statusCases = [];
+            $phaseCases = [];
+            $vsB = [];
+            $gsB = [];
+            $iasB = [];
+            $machB = [];
+            $firB = [];
+            $statusB = [];
+            $phaseB = [];
+            $ids = [];
+
+            foreach ($chunk as $id => $vals) {
+                $vsCases[] = 'WHEN ? THEN ?';
+                $vsB[] = $id;
+                $vsB[] = $vals['live_vs_fpm'];
+
+                $gsCases[] = 'WHEN ? THEN ?';
+                $gsB[] = $id;
+                $gsB[] = $vals['live_gs_kts'];
+
+                $iasCases[] = 'WHEN ? THEN ?';
+                $iasB[] = $id;
+                $iasB[] = $vals['live_ias_kts'];
+
+                $machCases[] = 'WHEN ? THEN ?';
+                $machB[] = $id;
+                $machB[] = $vals['live_mach'];
+
+                $firCases[] = 'WHEN ? THEN ?';
+                $firB[] = $id;
+                $firB[] = $vals['last_fir_iata'];
+
+                $statusCases[] = 'WHEN ? THEN ?';
+                $statusB[] = $id;
+                $statusB[] = $vals['status'];
+
+                $phaseCases[] = 'WHEN ? THEN ?';
+                $phaseB[] = $id;
+                $phaseB[] = $vals['flight_phase'];
+
+                $ids[] = $id;
+            }
+
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $sql = 'UPDATE flights SET '
+                .'live_vs_fpm = CASE id '.implode(' ', $vsCases).' END, '
+                .'live_gs_kts = CASE id '.implode(' ', $gsCases).' END, '
+                .'live_ias_kts = CASE id '.implode(' ', $iasCases).' END, '
+                .'live_mach = CASE id '.implode(' ', $machCases).' END, '
+                .'last_fir_iata = CASE id '.implode(' ', $firCases).' END, '
+                .'status = CASE id '.implode(' ', $statusCases).' END, '
+                .'flight_phase = CASE id '.implode(' ', $phaseCases).' END, '
+                .'updated_at = ? '
+                .'WHERE id IN ('.$placeholders.')';
+
+            DB::update($sql, array_merge($vsB, $gsB, $iasB, $machB, $firB, $statusB, $phaseB, [$nowStr], $ids));
+        }
     }
 
     private function settleAirportOrGovFee(Airline $airline, ?Airline $hubOwner, int $amount, string $category, string $descFa): void

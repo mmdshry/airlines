@@ -192,8 +192,16 @@ class AirlineAirplane extends Model
     public function depreciatedValue(): int
     {
         $base = $this->airplane?->purchase_price ?? $this->purchase_value;
-        $ageFactor = exp(-0.00018 * $this->total_flight_hours);
-        $conditionFactor = max(0.05, min(1.0, $this->condition / 100.0));
+        $isUsedClassic = (bool) ($this->airplane?->is_used_market_only ?? false);
+
+        if ($isUsedClassic) {
+            $deltaFh = max(0.0, (float) $this->total_flight_hours - 3_200.0);
+            $ageFactor = exp(-0.00018 * $deltaFh);
+            $conditionFactor = max(0.05, min(1.0, ((float) $this->condition) / 82.0));
+        } else {
+            $ageFactor = exp(-0.00018 * max(0.0, (float) $this->total_flight_hours));
+            $conditionFactor = max(0.05, min(1.0, ((float) $this->condition) / 100.0));
+        }
 
         return (int) round($base * (0.35 + (0.65 * $conditionFactor * $ageFactor)));
     }

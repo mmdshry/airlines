@@ -5,10 +5,14 @@ namespace App\Services;
 use App\Enums\AiDifficultyEnum;
 use App\Enums\AiPersonaEnum;
 use App\Enums\AirlineAirplaneStatusEnum;
+use App\Enums\AirplaneEraEnum;
 use App\Enums\AtcRequestTypeEnum;
+use App\Enums\CabinLayoutEnum;
 use App\Enums\EmergencyTypeEnum;
 use App\Enums\FlightModeEnum;
 use App\Enums\FlightStatusEnum;
+use App\Enums\FlightSubModeEnum;
+use App\Enums\FlightTypeEnum;
 use App\Models\Airline;
 use App\Models\AirlineAirplane;
 use App\Models\Airplane;
@@ -23,12 +27,13 @@ use App\Models\RouteContract;
 use App\Models\Sanction;
 use App\Services\Ai\MatchAiContext;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
 class AiDecisionEngine
 {
-    /** Cap heavy strategic bursts per tick so 19 AI rivals at 4x speed stay <100ms & ~40 queries/tick. */
-    private const MAX_STRATEGIC_AIS_PER_TICK = 3;
+    /** Cap heavy strategic bursts per tick so 19 AI rivals at 4x speed stay smooth while keeping Grandmaster cadence brisk. */
+    private const MAX_STRATEGIC_AIS_PER_TICK = 4;
 
     public function __construct(
         private readonly GeoCalculator $geo,
@@ -47,7 +52,7 @@ class AiDecisionEngine
     /**
      * Executes staggered, 100% offline, human-paced AI decisions for all AI airlines in a match.
      * Uses a single read-optimized MatchAiContext snapshot (~95% fewer SQL queries) and caps heavy
-     * strategic bursts to max 3 overdue AIs per tick while running lightweight survival/response checks for all.
+     * strategic bursts to max 4 overdue AIs per tick while running lightweight survival/response checks for all.
      * Defers repeated leaderboard recalculations across nested purchases/upgrades to a single pass.
      */
     public function processMatchAiTick(GameMatch $match): void
@@ -631,12 +636,12 @@ class AiDecisionEngine
             $budget--;
         }
 
-        // Priority 2: Smart Role-Aligned Charter Sniping (Cargo freighters vs VIP Private/ALL_VIP)
-        if ($budget > 0 && $this->trySnipeFreightOrVipOrder($ctx, $ai, $difficulty, $persona)) {
+        // Priority 2: Smart Role-Aligned Charter Claiming (Cargo freighters vs VIP Private/ALL_VIP + Ferry/Opportunistic)
+        if ($budget > 0 && $this->tryClaimFreightOrVipCharter($ctx, $ai, $difficulty, $persona)) {
             $budget--;
         }
 
-        // Priority 2.5: NPV-Ranked Route Scheduling for Idle Aircraft
+        // Priority 2.5: NPV-Ranked Route Scheduling for Idle Aircraft (with TCAS departure staggering)
         if ($budget > 0 && $this->tryScheduleIdleAircraft($ctx, $ai, $difficulty, $persona)) {
             $budget--;
         }
@@ -646,7 +651,7 @@ class AiDecisionEngine
             $budget--;
         }
 
-        // Priority 3: NPV-Ranked New Route Contract Proposals (strict 2-mode rights, fixed neutral slot bug!)
+        // Priority 3: NPV-Ranked New Route Contract Proposals (strict 2-mode rights, catalog-range fallback for SYD/GRU)
         if ($budget > 0 && $this->tryProposeNewContract($ctx, $ai, $difficulty, $persona)) {
             $budget--;
         }
@@ -656,23 +661,21 @@ class AiDecisionEngine
             $budget--;
         }
 
-        // Priority 5: Fleet Growth (classic->modern fallback, regional allowed, runway meters verified, P2F!)
+        // Priority 5: Fleet Growth (profitability-gated, DSCR lease cap, P2F conversion, deadweight liquidation)
         if ($budget > 0 && $this->tryGrowFleet($ctx, $ai, $difficulty, $persona)) {
             $budget--;
         }
 
-        // Priority 5.5: Hub Upgrades (4 real modules) & Tariff Optimization (Hub Master / Pro+)
+        // Priority 5.5: ROI-Gated Hub Upgrades (4 real modules) & Continuous Tariff Optimization
         if ($budget > 0 && $this->tryUpgradeAirport($ctx, $ai, $difficulty, $persona)) {
             $budget--;
         }
-        if ($budget > 0 && $difficulty->canOptimizeTariffs() && $this->tryOptimizeHubTariffs($ctx, $ai, $persona, $now)) {
+        if ($budget > 0 && $difficulty->canOptimizeTariffs() && $this->tryOptimizeHubTariffs($ctx, $ai, $persona, $now, $speedScale)) {
             $budget--;
         }
 
-        // Priority 6: Alliances (up to 4 members), Diplomatic Relations, Sanctions & Smart Net-Positive NOTAMs
-        if ($budget > 0) {
-            $this->handleDiplomacy($ctx, $ai, $difficulty, $persona);
-        }
+        // Priority 6: Alliances (respects action budget), Diplomatic Relations, Proactive Sanctions & Smart NOTAMs
+        $this->handleDiplomacy($ctx, $ai, $difficulty, $persona, $budget);
     }
 
     /**
@@ -970,15 +973,68 @@ class AiDecisionEngine
         $orig = $contract->originAirport ?? $ctx->matchAirports->get($contract->origin_match_airport_id);
         $dest = $contract->destinationAirport ?? $ctx->matchAirports->get($contract->destination_match_airport_id);
 
-        // Strict role check when AI is the buyer/proposer (or reciprocal operator)
-        if (! $isSellerOfSlot && $persona->isPureCargo() && ! $contract->allowsCargo()) {
-            try {
-                $this->contracts->reject($ai->fresh(), $contract);
-            } catch (\Throwable $e) {
-                Log::warning('AI action skipped', ['match_id' => $match->id, 'airline_id' => $ai->id, 'action' => 'reject_wrong_mode_contract', 'error' => $e->getMessage()]);
+        // Strict role check for CARGO_BARON:
+        // - Never accepts passenger-only contracts as buyer/proposer.
+        // - Never accepts RECIPROCAL passenger-only contracts as seller (refuses to fly passenger flights!);
+        //   either counters to one-way passenger slot sale or rejects cleanly.
+        if ($persona->isPureCargo() && ! $contract->allowsCargo()) {
+            if (! $isSellerOfSlot) {
+                try {
+                    $this->contracts->reject($ai->fresh(), $contract);
+                } catch (\Throwable $e) {
+                    Log::warning('AI action skipped', ['match_id' => $match->id, 'airline_id' => $ai->id, 'action' => 'reject_wrong_mode_contract', 'error' => $e->getMessage()]);
+                }
+
+                return;
             }
 
-            return;
+            if ($contract->is_reciprocal) {
+                $isGenerousHumanOffer = $other !== null
+                    && ! $other->is_ai
+                    && (int) $contract->contract_price >= (int) config('game.neutral_airport.contract_price', 350_000)
+                    && (int) $contract->landing_fee_per_ton >= ((int) ($home?->default_landing_fee_per_ton ?? 14) + 2);
+
+                if (! $isGenerousHumanOffer) {
+                    $homeFresh = $home?->fresh();
+                    if ($contract->negotiation_round < 3 && $homeFresh && $this->airportHasModeSlots($homeFresh, true, false)) {
+                        $gTmp = config('game.guardrails', []);
+                        $minL = (int) ($gTmp['landing_fee_min_per_ton'] ?? 8);
+                        $maxL = (int) ($gTmp['landing_fee_max_per_ton'] ?? 32);
+                        $baseL = max($minL, (int) ($homeFresh->default_landing_fee_per_ton ?? 14));
+                        $newL = max($minL, min($maxL, max((int) $contract->landing_fee_per_ton, $baseL + 1)));
+                        $note = $this->dialogue->buildCounterOfferNote($ai, $contract, (int) $contract->contract_price, 0.0, $newL, [
+                            'relation' => $relation,
+                        ]);
+                        try {
+                            $this->callCounterOffer(
+                                actor: $ai->fresh(),
+                                contract: $contract,
+                                contractPrice: (int) $contract->contract_price,
+                                landingFeePerTon: $newL,
+                                isExclusive: (bool) $contract->is_exclusive,
+                                isReciprocal: false,
+                                durationGameDays: max(30, min(120, (int) $contract->duration_game_days)),
+                                notes: $note,
+                                passengerRights: true,
+                                cargoRights: false,
+                                discountPct: 0.0,
+                            );
+
+                            return;
+                        } catch (\Throwable) {
+                            // Fall through to clean rejection
+                        }
+                    }
+
+                    try {
+                        $this->contracts->reject($ai->fresh(), $contract);
+                    } catch (\Throwable $e) {
+                        Log::warning('AI action skipped', ['match_id' => $match->id, 'airline_id' => $ai->id, 'action' => 'reject_reciprocal_pax_for_cargo_baron', 'error' => $e->getMessage()]);
+                    }
+
+                    return;
+                }
+            }
         }
 
         $g = config('game.guardrails', []);
@@ -1033,14 +1089,65 @@ class AiDecisionEngine
 
         try {
             if ($score >= $acceptThreshold) {
-                // Proactive Slot Foresight: upgrade runway if home slots are full before accepting!
-                $needsHomeSlot = $isSellerOfSlot || $contract->is_reciprocal;
-                if ($needsHomeSlot && $home && $home->fresh()->availableSlots() < 1) {
+                $paxRights = (bool) $contract->passenger_rights;
+                $cargoRights = (bool) $contract->cargo_rights;
+                $destFresh = $dest?->fresh();
+                $origFresh = $orig?->fresh();
+
+                // Proactive Mode-Specific Slot Foresight: upgrade runway if MY home hub lacks pax/cargo slots!
+                $myHubMissingSlots = ($isSellerOfSlot && $destFresh && ! $this->airportHasModeSlots($destFresh, $paxRights, $cargoRights))
+                    || (! $isSellerOfSlot && $contract->is_reciprocal && $origFresh && ! $this->airportHasModeSlots($origFresh, $paxRights, $cargoRights));
+
+                if ($myHubMissingSlots) {
                     $this->tryUpgradeRunwayUrgently($ctx, $ai->fresh(), $difficulty, forceForIncomingContract: true);
+                    $destFresh = $dest?->fresh();
+                    $origFresh = $orig?->fresh();
+                }
+
+                // Re-verify mode-specific slots on destination (and origin if reciprocal) BEFORE accepting to guarantee 0 runtime warnings!
+                $destSlotsOk = $destFresh !== null && $this->airportHasModeSlots($destFresh, $paxRights, $cargoRights);
+                $origSlotsOk = ! $contract->is_reciprocal || ($origFresh !== null && $this->airportHasModeSlots($origFresh, $paxRights, $cargoRights));
+
+                // Also verify proposer can cover upfront contract price before accepting
+                $proposerFresh = $contract->contract_price > 0 ? $contract->proposerAirline?->fresh() : null;
+                $proposerCanPay = ! $proposerFresh || $proposerFresh->balanceInt >= (int) $contract->contract_price;
+
+                if (! $destSlotsOk || ! $origSlotsOk || ! $proposerCanPay) {
+                    // If ONLY origin lacks slots on a reciprocal contract, downgrade to one-way counter-offer instead of throwing!
+                    if ($destSlotsOk && $proposerCanPay && $contract->is_reciprocal && ! $origSlotsOk && $contract->negotiation_round < 3) {
+                        $note = $this->dialogue->buildCounterOfferNote($ai, $contract, (int) $contract->contract_price, 0.0, (int) $contract->landing_fee_per_ton, [
+                            'relation' => $relation,
+                        ]);
+                        $this->callCounterOffer(
+                            actor: $ai->fresh(),
+                            contract: $contract,
+                            contractPrice: (int) $contract->contract_price,
+                            landingFeePerTon: (int) $contract->landing_fee_per_ton,
+                            isExclusive: (bool) $contract->is_exclusive,
+                            isReciprocal: false,
+                            durationGameDays: max(30, min(120, (int) $contract->duration_game_days)),
+                            notes: $note,
+                            passengerRights: $paxRights,
+                            cargoRights: $cargoRights,
+                            discountPct: 0.0,
+                        );
+
+                        return;
+                    }
+
+                    $this->contracts->reject($ai->fresh(), $contract);
+
+                    return;
                 }
 
                 $accepted = $this->contracts->accept($ai->fresh(), $contract);
                 $ctx->recordNewContract($accepted);
+                if ($destFresh) {
+                    $ctx->recordAirportRefresh($destFresh->fresh());
+                }
+                if ($contract->is_reciprocal && $origFresh) {
+                    $ctx->recordAirportRefresh($origFresh->fresh());
+                }
                 if ($other) {
                     $this->adjustRelation($ai, $other->id, 8);
                     if (! $other->is_ai) {
@@ -1051,12 +1158,12 @@ class AiDecisionEngine
                     }
                 }
             } elseif ($contract->negotiation_round < 3 && $score >= $rejectThreshold) {
-                // Realistic tariff-based Counter-Offer (ZERO revenue share; PRESERVES one-way vs reciprocal!)
-                $preserveReciprocal = (bool) $contract->is_reciprocal;
-                if (! $preserveReciprocal && $isSellerOfSlot && $persona === AiPersonaEnum::HUB_MASTER && $home && $home->availableSlots() >= 2) {
-                    // Only Hub Master may optionally suggest reciprocal when it has spare home slots
-                    $preserveReciprocal = false; // Still respect one-way unless both sides already agreed
-                }
+                // Realistic tariff-based Counter-Offer (ZERO revenue share; PRESERVES one-way vs reciprocal when mode slots allow!)
+                $paxRights = (bool) $contract->passenger_rights;
+                $cargoRights = (bool) $contract->cargo_rights;
+                $origFresh = $orig?->fresh();
+                $preserveReciprocal = (bool) $contract->is_reciprocal
+                    && ($origFresh === null || $this->airportHasModeSlots($origFresh, $paxRights, $cargoRights));
 
                 if ($isSellerOfSlot) {
                     $targetPrice = $contract->is_exclusive ? (int) round($neutralPrice * 2.6) : $neutralPrice;
@@ -1086,14 +1193,14 @@ class AiDecisionEngine
                     isReciprocal: $preserveReciprocal,
                     durationGameDays: max(30, min(120, (int) $contract->duration_game_days)),
                     notes: $note,
-                    passengerRights: (bool) $contract->passenger_rights,
-                    cargoRights: (bool) $contract->cargo_rights,
+                    passengerRights: $paxRights,
+                    cargoRights: $cargoRights,
                     discountPct: $newDiscount,
                 );
             } else {
                 $this->contracts->reject($ai->fresh(), $contract);
                 if ($other) {
-                    $this->adjustRelation($ai, $other->id, -5);
+                    $this->adjustRelation($ai, $other->id, -8);
                 }
             }
         } catch (\Throwable $e) {
@@ -1128,6 +1235,11 @@ class AiDecisionEngine
         if (! $home || $ctx->isAirportUnderNotam($home->id)) {
             return;
         }
+
+        $homeMetar = $home->airport ? $ctx->metarFor($home->airport->iata_code) : null;
+        $homeReadyForFerryArrival = $home->airport !== null
+            && ! $home->isUnderStorm()
+            && (int) ($homeMetar['visibility_m'] ?? 10000) >= $home->minVisibilityMeters();
 
         foreach ($ctx->fleetFor($ai->id) as $plane) {
             if (! $plane->isGroundedAtDiversion()) {
@@ -1168,6 +1280,15 @@ class AiDecisionEngine
                         'error' => $e->getMessage(),
                     ]);
                 }
+            }
+
+            // Pre-check home hub fog/ILS visibility, storm, and wet/contaminated landing runway before ferry dispatch!
+            if (! $homeReadyForFerryArrival) {
+                continue;
+            }
+
+            if ($plane->airplane && ! $this->flights->validateRunwayLengthForAirport($plane->airplane, $home, false, $homeMetar)['ok']) {
+                continue;
             }
 
             if (method_exists($this->flights, 'dispatchFerryFromDiversion')) {
@@ -1223,7 +1344,7 @@ class AiDecisionEngine
             }
         }
 
-        // 2. Try emergency bank loan (real-world 7.5% APR)
+        // 2. Try emergency bank loan (real-world 7.5% APR) — strictly floor-rounded to never overshoot cap!
         $ai->refresh();
         if ($ai->balanceInt < 1_000_000) {
             $eq = $this->finance->calculateAssetEquity($ai);
@@ -1231,16 +1352,19 @@ class AiDecisionEngine
             $avail = max(0, $maxCap - (int) $ai->loan_balance);
             if ($avail >= 500_000) {
                 $borrow = min($avail, max(1_500_000, abs(min(0, $ai->balanceInt)) + 2_500_000));
-                try {
-                    $this->finance->takeEmergencyLoan($ai->fresh(), (int) (round($borrow / 100_000) * 100_000));
-                    $ai->refresh();
-                } catch (\Throwable $e) {
-                    Log::warning('AI action skipped', [
-                        'match_id' => $ctx->match->id,
-                        'airline_id' => $ai->id,
-                        'action' => 'bankruptcy_emergency_loan',
-                        'error' => $e->getMessage(),
-                    ]);
+                $loanAmount = min($avail, (int) (floor($borrow / 100_000) * 100_000));
+                if ($loanAmount >= 50_000) {
+                    try {
+                        $this->finance->takeEmergencyLoan($ai->fresh(), $loanAmount);
+                        $ai->refresh();
+                    } catch (\Throwable $e) {
+                        Log::warning('AI action skipped', [
+                            'match_id' => $ctx->match->id,
+                            'airline_id' => $ai->id,
+                            'action' => 'bankruptcy_emergency_loan',
+                            'error' => $e->getMessage(),
+                        ]);
+                    }
                 }
             }
         }
@@ -1258,7 +1382,8 @@ class AiDecisionEngine
 
         $candidates = array_values(array_filter(
             $owned,
-            static fn (AirlineAirplane $p): bool => ! $p->is_starter
+            fn (AirlineAirplane $p): bool => ! $p->is_starter
+                && ! $this->isLeasedAircraft($p)
                 && $p->operator_airline_id === $ai->id
                 && in_array($p->status, [AirlineAirplaneStatusEnum::IDLE, AirlineAirplaneStatusEnum::SCHEDULED, AirlineAirplaneStatusEnum::FOR_SALE], true)
         ));
@@ -1316,20 +1441,25 @@ class AiDecisionEngine
     private function handleFinanceAndMaintenance(MatchAiContext $ctx, Airline $ai, AiDifficultyEnum $difficulty): void
     {
         if ($ai->balanceInt < 2_000_000 || $ai->is_bankrupt_grace) {
+            $ai->refresh();
             $eq = $this->finance->calculateAssetEquity($ai);
             $maxCap = (int) round(($eq['fleet_value'] + $eq['airport_value']) * (float) config('game.finance.emergency_loan_max_equity_ratio', 0.40));
             $avail = max(0, $maxCap - (int) $ai->loan_balance);
             if ($avail >= 500_000) {
                 $borrow = min($avail, max(2_000_000, abs(min(0, $ai->balanceInt)) + 3_500_000));
-                try {
-                    $this->finance->takeEmergencyLoan($ai, (int) (round($borrow / 100_000) * 100_000));
-                } catch (\Throwable $e) {
-                    Log::warning('AI action skipped', [
-                        'match_id' => $ctx->match->id,
-                        'airline_id' => $ai->id,
-                        'action' => 'take_emergency_loan',
-                        'error' => $e->getMessage(),
-                    ]);
+                $loanAmount = min($avail, (int) (floor($borrow / 100_000) * 100_000));
+                if ($loanAmount >= 50_000) {
+                    try {
+                        $this->finance->takeEmergencyLoan($ai->fresh(), $loanAmount);
+                        $ai->refresh();
+                    } catch (\Throwable $e) {
+                        Log::warning('AI action skipped', [
+                            'match_id' => $ctx->match->id,
+                            'airline_id' => $ai->id,
+                            'action' => 'take_emergency_loan',
+                            'error' => $e->getMessage(),
+                        ]);
+                    }
                 }
             }
         } elseif ($ai->loan_balance > 0 && $ai->balanceInt > 18_000_000 && $difficulty !== AiDifficultyEnum::AMATEUR) {
@@ -1376,12 +1506,14 @@ class AiDecisionEngine
     }
 
     /**
-     * Smart Role-Aligned Charter Sniping:
+     * Active Freight & VIP Charter Claiming:
+     * - Enforces strict 2-mode operating permits (`passenger_rights` / `cargo_rights`) in O(1) via MatchAiContext.
      * - Strictly matches Cargo orders ONLY to canCarryCargo() aircraft & VIP charters ONLY to canFlyVipCharter() aircraft.
-     * - Picks the smallest/cheapest capable idle aircraft (lowest fuel burn).
-     * - Verifies real projected net_profit = reward - fuel - airport_fees - nav_fee - crew > 0 before claiming!
+     * - Path A: Claims directly with eligible IDLE aircraft at order origin.
+     * - Path B (Pro+): Opportunistically stops a ground-between-legs SCHEDULED aircraft at order origin when net margin > $80,000.
+     * - Path C (Pro+): Dispatches a short physical Ferry (<= 3,500 km, zero teleport) for an IDLE freighter/VIP plane when net after ferry > $80,000.
      */
-    private function trySnipeFreightOrVipOrder(
+    private function tryClaimFreightOrVipCharter(
         MatchAiContext $ctx,
         Airline $ai,
         AiDifficultyEnum $difficulty,
@@ -1392,51 +1524,78 @@ class AiDecisionEngine
         }
 
         $snipeChance = match ($difficulty) {
-            AiDifficultyEnum::AMATEUR => 22,
-            AiDifficultyEnum::PROFESSIONAL => 48,
-            AiDifficultyEnum::ELITE => 75,
-            AiDifficultyEnum::GRANDMASTER => 92,
+            AiDifficultyEnum::AMATEUR => 35,
+            AiDifficultyEnum::PROFESSIONAL => 68,
+            AiDifficultyEnum::ELITE => 86,
+            AiDifficultyEnum::GRANDMASTER => 95,
         };
         if (in_array($persona, [AiPersonaEnum::CARGO_BARON, AiPersonaEnum::LUXURY_FLAGSHIP], true)) {
-            $snipeChance = min(97, $snipeChance + 14);
+            $snipeChance = min(98, $snipeChance + 10);
         }
         if (random_int(1, 100) > $snipeChance) {
             return false;
         }
 
+        $fleet = $ctx->fleetFor($ai->id);
         $idle = collect(array_values(array_filter(
-            $ctx->fleetFor($ai->id),
-            static fn (AirlineAirplane $p): bool => $p->status === AirlineAirplaneStatusEnum::IDLE && $p->condition >= 42.0
+            $fleet,
+            static fn (AirlineAirplane $p): bool => $p->status === AirlineAirplaneStatusEnum::IDLE
+                && ! $p->isGroundedAtDiversion()
+                && $p->condition >= 42.0
+                && ($p->canCarryCargo() || $p->canFlyVipCharter())
         )));
 
-        if ($idle->isEmpty()) {
+        $scheduledOnGround = $difficulty !== AiDifficultyEnum::AMATEUR
+            ? collect(array_values(array_filter(
+                $fleet,
+                static fn (AirlineAirplane $p): bool => $p->status === AirlineAirplaneStatusEnum::SCHEDULED
+                    && ! $p->isGroundedAtDiversion()
+                    && $p->condition >= 45.0
+                    && ($p->canCarryCargo() || $p->canFlyVipCharter())
+            )))
+            : collect();
+
+        if ($idle->isEmpty() && $scheduledOnGround->isEmpty()) {
             return false;
         }
 
         $bestOrder = null;
         $bestPlane = null;
         $bestNetProfit = 0;
+        $bestNeedsScheduleStop = false;
+
+        $bestFerryOrder = null;
+        $bestFerryPlane = null;
+        $bestFerryNet = 0;
 
         $zones = null;
+        $minMargin = $difficulty === AiDifficultyEnum::AMATEUR ? -10_000 : 12_000;
 
         foreach ($ctx->openFreightOrders as $order) {
             if ($ctx->isOrderClaimed($order->id) || ! $order->originAirport || ! $order->destinationAirport) {
                 continue;
             }
 
-            // O(1) operating permit check from snapshot (eliminates 50+ redundant NOTAM/sanction/contract queries!)
-            if (! $ctx->hasOperatingPermit($ai, $order->originAirport)
-                || ! $ctx->hasOperatingPermit($ai, $order->destinationAirport)) {
-                continue;
-            }
-
-            // Pure role filtering + physical location + capacity + runway meters check (O(1), 0 SQL queries!)
             if ($persona->isPureCargo() && ! $order->isCargo()) {
                 continue;
             }
 
-            $readyPlanes = $idle->filter(function (AirlineAirplane $p) use ($ctx, $order): bool {
-                if ($p->current_match_airport_id !== $order->origin_match_airport_id || ! $p->airplane) {
+            // O(1) strict 2-mode operating permit check from snapshot!
+            $requiredMode = $order->isCargo() ? FlightModeEnum::CARGO : FlightModeEnum::PASSENGER;
+            if (! $ctx->hasOperatingPermit($ai, $order->originAirport, $requiredMode)
+                || ! $ctx->hasOperatingPermit($ai, $order->destinationAirport, $requiredMode)) {
+                continue;
+            }
+
+            $origMetar = $order->originAirport->airport ? $ctx->metarFor($order->originAirport->airport->iata_code) : null;
+            $destMetar = $order->destinationAirport->airport ? $ctx->metarFor($order->destinationAirport->airport->iata_code) : null;
+            if ((int) ($origMetar['visibility_m'] ?? 10000) < $order->originAirport->minVisibilityMeters()
+                || (int) ($destMetar['visibility_m'] ?? 10000) < $order->destinationAirport->minVisibilityMeters()) {
+                continue;
+            }
+
+            $matchesOrder = function (AirlineAirplane $p) use ($ctx, $order): bool {
+                if (! $p->airplane) {
                     return false;
                 }
                 if ($order->isCargo()) {
@@ -1444,67 +1603,170 @@ class AiDecisionEngine
                         return false;
                     }
                 } else {
-                    if (! $p->canFlyVipCharter() || $p->vip_seats < (int) $order->vip_pax_count) {
+                    if (! $p->canFlyVipCharter() || (int) $p->vip_seats < (int) $order->vip_pax_count) {
                         return false;
                     }
                 }
 
                 return $this->aircraftFitsRunways($ctx, $p->airplane, $order->originAirport, $order->destinationAirport);
-            })
+            };
+
+            // Path A: Direct ready IDLE aircraft physically at origin
+            $readyIdle = $idle
+                ->filter(fn (AirlineAirplane $p): bool => $p->current_match_airport_id === $order->origin_match_airport_id && $matchesOrder($p))
                 ->sortBy(static fn (AirlineAirplane $p): float => (float) ($p->airplane?->fuel_burn_kg_per_km ?? 9.0) * 100.0 + (float) ($p->airplane?->mtow_tons ?? 100))
                 ->values();
 
-            /** @var AirlineAirplane|null $cheapestCapable */
-            $cheapestCapable = $readyPlanes->first();
-            if (! $cheapestCapable || ! $cheapestCapable->airplane) {
+            /** @var AirlineAirplane|null $candidate */
+            $candidate = $readyIdle->first();
+            $needsStop = false;
+
+            // Path B: Opportunistic claim with SCHEDULED aircraft currently on the ground at origin (net margin > $80,000)
+            if (! $candidate && $scheduledOnGround->isNotEmpty()) {
+                $readySched = $scheduledOnGround
+                    ->filter(fn (AirlineAirplane $p): bool => $p->current_match_airport_id === $order->origin_match_airport_id && $matchesOrder($p))
+                    ->sortBy(static fn (AirlineAirplane $p): float => (float) ($p->airplane?->fuel_burn_kg_per_km ?? 9.0) * 100.0 + (float) ($p->airplane?->mtow_tons ?? 100))
+                    ->values();
+                $candidate = $readySched->first();
+                $needsStop = $candidate !== null;
+            }
+
+            if ($candidate && $candidate->airplane) {
+                $zones ??= $ctx->noFlyZonesFor($ai->id, fn () => $this->airspace->activeNoFlyZonesForAirline($ctx->match, $ai));
+                $route = $this->airspace->planRoute($ctx->match, $ai, $order->originAirport, $order->destinationAirport, $candidate->airplane, $zones);
+                if (! $route['path_blocked'] && $route['within_range']) {
+                    $netProfit = $this->estimateCharterNetProfit($ctx, $ai, $order, $candidate, (int) $route['detour_distance_km']);
+                    $threshold = $needsStop ? 80_000 : $minMargin;
+                    if ($netProfit > $threshold && $netProfit > $bestNetProfit) {
+                        $bestNetProfit = $netProfit;
+                        $bestOrder = $order;
+                        $bestPlane = $candidate;
+                        $bestNeedsScheduleStop = $needsStop;
+                    }
+                }
+
                 continue;
             }
 
-            // Lazy-load no-fly zones once per AI only if an order is actually ready!
-            $zones ??= $ctx->noFlyZonesFor($ai->id, fn () => $this->airspace->activeNoFlyZonesForAirline($ctx->match, $ai));
-            $route = $this->airspace->planRoute($ctx->match, $ai, $order->originAirport, $order->destinationAirport, $cheapestCapable->airplane, $zones);
-            if ($route['path_blocked'] || ! $route['within_range']) {
-                continue;
-            }
+            // Path C: Physical Ferry positioning for an IDLE capable plane when net margin after ferry is strong!
+            if ($difficulty !== AiDifficultyEnum::AMATEUR && $idle->isNotEmpty() && ! $order->originAirport->isUnderStorm()) {
+                $ferryCandidates = $idle
+                    ->filter(function (AirlineAirplane $p) use ($ctx, $order, $matchesOrder): bool {
+                        if ($p->current_match_airport_id === $order->origin_match_airport_id || ! $matchesOrder($p)) {
+                            return false;
+                        }
+                        $curAp = $p->currentAirport ?? $ctx->matchAirports->get($p->current_match_airport_id);
+                        if (! $curAp?->airport || $ctx->isAirportUnderNotam($curAp->id) || $curAp->isUnderStorm()) {
+                            return false;
+                        }
+                        $curMetar = $ctx->metarFor($curAp->airport->iata_code);
+                        if ((int) ($curMetar['visibility_m'] ?? 10000) < $curAp->minVisibilityMeters()) {
+                            return false;
+                        }
+                        $maxFerryKm = ($p->airplane->isPrivateJet() && (int) $p->airplane->range_km >= 8000) ? 5500 : 4200;
+                        $ferryDist = $this->geo->distanceKm($curAp->airport, $order->originAirport->airport);
+                        if ($ferryDist > $maxFerryKm || $ferryDist > (int) $p->airplane->range_km) {
+                            return false;
+                        }
 
-            $netProfit = $this->estimateCharterNetProfit($ctx, $ai, $order, $cheapestCapable, (int) $route['detour_distance_km']);
-            $minMargin = $difficulty === AiDifficultyEnum::AMATEUR ? -25_000 : 12_000;
-            if ($netProfit > $minMargin && $netProfit > $bestNetProfit) {
-                $bestNetProfit = $netProfit;
-                $bestOrder = $order;
-                $bestPlane = $cheapestCapable;
+                        return $this->aircraftFitsRunways($ctx, $p->airplane, $curAp, $order->originAirport);
+                    })
+                    ->values();
+
+                /** @var AirlineAirplane|null $ferryPlane */
+                $ferryPlane = $ferryCandidates->first();
+                if ($ferryPlane && $ferryPlane->airplane) {
+                    $curAp = $ferryPlane->currentAirport ?? $ctx->matchAirports->get($ferryPlane->current_match_airport_id);
+                    $zones ??= $ctx->noFlyZonesFor($ai->id, fn () => $this->airspace->activeNoFlyZonesForAirline($ctx->match, $ai));
+                    $ferryRoute = $this->airspace->planRoute($ctx->match, $ai, $curAp, $order->originAirport, $ferryPlane->airplane, $zones);
+                    $orderRoute = $this->airspace->planRoute($ctx->match, $ai, $order->originAirport, $order->destinationAirport, $ferryPlane->airplane, $zones);
+
+                    if (! $ferryRoute['path_blocked'] && $ferryRoute['within_range']
+                        && ! $orderRoute['path_blocked'] && $orderRoute['within_range']) {
+                        $effectiveScale = max(1.0, (float) $ctx->match->effectiveTimeScale());
+                        $ferryRealSec = (int) ceil(((float) ($ferryRoute['duration_game_minutes'] ?: 120) * 60.0) / $effectiveScale);
+                        $secsLeft = $order->deadline_at ? $ctx->now->diffInSeconds($order->deadline_at, false) : 0;
+
+                        if ($secsLeft > ($ferryRealSec + 30)) {
+                            $ferryFuel = $this->geo->estimateFuelCost((int) $ferryRoute['actual_distance_km'], $ferryPlane->airplane, (float) $ctx->match->global_fuel_index);
+                            $orderNet = $this->estimateCharterNetProfit($ctx, $ai, $order, $ferryPlane, (int) $orderRoute['detour_distance_km']);
+                            $netAfterFerry = $orderNet - $ferryFuel - 10_000;
+                            $minFerryMargin = $order->isVipCharter() ? 30_000 : 55_000;
+                            if ($netAfterFerry > $minFerryMargin && $netAfterFerry > $bestFerryNet) {
+                                $bestFerryNet = $netAfterFerry;
+                                $bestFerryOrder = $order;
+                                $bestFerryPlane = $ferryPlane;
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        if (! $bestOrder || ! $bestPlane) {
-            return false;
+        if ($bestOrder && $bestPlane) {
+            try {
+                if ($bestNeedsScheduleStop) {
+                    $activeSc = null;
+                    foreach ($ctx->schedulesFor($ai->id) as $sc) {
+                        if ($sc->airline_airplane_id === $bestPlane->id) {
+                            $activeSc = $sc;
+                            break;
+                        }
+                    }
+                    if (! $activeSc) {
+                        return false;
+                    }
+                    $this->flights->stopSchedule($ai->fresh(), $activeSc);
+                    $bestPlane->refresh();
+                    if ($bestPlane->status !== AirlineAirplaneStatusEnum::IDLE) {
+                        return false;
+                    }
+                }
+
+                $this->flights->claimAndDispatchFreightOrder($ai->fresh(), $bestOrder, $bestPlane);
+                $ctx->markOrderClaimed($bestOrder->id);
+                $bestPlane->status = AirlineAirplaneStatusEnum::FLYING;
+
+                if ($bestNetProfit >= 80_000) {
+                    $this->dialogue->maybeEmitEventChatter($ctx->match, $ai->fresh(), 'freight_sniped', [
+                        'route' => ($bestOrder->originAirport?->airport?->iata_code ?? '').'-'.($bestOrder->destinationAirport?->airport?->iata_code ?? ''),
+                        'is_vip' => $bestOrder->isVipCharter(),
+                        'net_profit' => $bestNetProfit,
+                    ]);
+                }
+
+                return true;
+            } catch (\Throwable $e) {
+                Log::warning('AI action skipped', [
+                    'match_id' => $ctx->match->id,
+                    'airline_id' => $ai->id,
+                    'action' => 'claim_charter_order',
+                    'order_id' => $bestOrder->id,
+                    'error' => $e->getMessage(),
+                ]);
+
+                return false;
+            }
         }
 
-        try {
-            $this->flights->claimAndDispatchFreightOrder($ai, $bestOrder, $bestPlane);
-            $ctx->markOrderClaimed($bestOrder->id);
-            $bestPlane->status = AirlineAirplaneStatusEnum::FLYING;
+        if ($bestFerryOrder && $bestFerryPlane) {
+            try {
+                $this->flights->dispatchFerryFlight($ai->fresh(), $bestFerryPlane, $bestFerryOrder->originAirport);
+                $bestFerryPlane->status = AirlineAirplaneStatusEnum::FLYING;
 
-            if ($bestNetProfit >= 120_000) {
-                $this->dialogue->maybeEmitEventChatter($ctx->match, $ai, 'freight_sniped', [
-                    'route' => ($bestOrder->originAirport?->airport?->iata_code ?? '').'-'.($bestOrder->destinationAirport?->airport?->iata_code ?? ''),
-                    'is_vip' => $bestOrder->isVipCharter(),
-                    'net_profit' => $bestNetProfit,
+                return true;
+            } catch (\Throwable $e) {
+                Log::warning('AI action skipped', [
+                    'match_id' => $ctx->match->id,
+                    'airline_id' => $ai->id,
+                    'action' => 'ferry_for_charter_order',
+                    'order_id' => $bestFerryOrder->id,
+                    'error' => $e->getMessage(),
                 ]);
             }
-
-            return true;
-        } catch (\Throwable $e) {
-            Log::warning('AI action skipped', [
-                'match_id' => $ctx->match->id,
-                'airline_id' => $ai->id,
-                'action' => 'claim_charter_order',
-                'order_id' => $bestOrder->id,
-                'error' => $e->getMessage(),
-            ]);
-
-            return false;
         }
+
+        return false;
     }
 
     /**
@@ -1533,10 +1795,37 @@ class AiDecisionEngine
 
         $zones = $ctx->noFlyZonesFor($ai->id, fn () => $this->airspace->activeNoFlyZonesForAirline($ctx->match, $ai));
         $home = $ctx->homeAirportByAirlineId[$ai->id] ?? null;
+        $existingSchedulesCount = count($ctx->schedulesFor($ai->id));
+
+        // Specialist charter reserve: LUXURY_FLAGSHIP keeps 1 Private Jet unscheduled for VIP Charter sniping
+        // once it has >= 1 active schedule; CARGO_BARON (Pro+) keeps 1 spare freighter unscheduled when >= 2 active
+        // cargo schedules exist and open cargo charters are on the board.
+        $reservedVipJetId = null;
+        if ($persona === AiPersonaEnum::LUXURY_FLAGSHIP && $existingSchedulesCount >= 1) {
+            foreach ($idleList as $cand) {
+                if ($cand->airplane?->isPrivateJet() && $home && $cand->current_match_airport_id === $home->id) {
+                    $reservedVipJetId = $cand->id;
+                    break;
+                }
+            }
+        }
+
+        $reservedCargoCharterId = null;
+        if ($persona->isPureCargo() && $difficulty !== AiDifficultyEnum::AMATEUR && $existingSchedulesCount >= 2 && $ctx->openFreightOrders->isNotEmpty()) {
+            foreach ($idleList as $cand) {
+                if ($cand->canCarryCargo() && $home && $cand->current_match_airport_id === $home->id) {
+                    $reservedCargoCharterId = $cand->id;
+                    break;
+                }
+            }
+        }
 
         foreach ($idleList as $idle) {
             $plane = $idle->airplane;
             if (! $plane) {
+                continue;
+            }
+            if ($idle->id === $reservedVipJetId || $idle->id === $reservedCargoCharterId) {
                 continue;
             }
 
@@ -1549,6 +1838,8 @@ class AiDecisionEngine
 
             $bestContract = null;
             $bestPricing = null;
+            $bestOrig = null;
+            $bestDest = null;
             $bestScore = -INF;
 
             foreach ($contracts as $c) {
@@ -1605,6 +1896,8 @@ class AiDecisionEngine
                     $bestScore = $score;
                     $bestContract = $c;
                     $bestPricing = $pricing;
+                    $bestOrig = $orig;
+                    $bestDest = $dest;
                 }
             }
 
@@ -1624,6 +1917,29 @@ class AiDecisionEngine
                     $bestPricing['express_cargo_rate'],
                     $this->chooseFuelReservePct($difficulty, $ctx->match->global_fuel_index),
                 );
+
+                // Departure Staggering: when scheduling a 2nd+ aircraft on the same corridor, stagger
+                // next_departure_at by +12..18 game minutes (and >= 12s real tick separation) to prevent
+                // self-inflicted same-tick TCAS II RA alerts!
+                if ($bestOrig && $bestDest) {
+                    $sameCorridorOwnCount = 0;
+                    foreach ($ctx->corridorSchedules($bestOrig->id, $bestDest->id) as $existingSc) {
+                        if ($existingSc->airline_id === $ai->id && $existingSc->id !== $schedule->id) {
+                            $sameCorridorOwnCount++;
+                        }
+                    }
+                    if ($sameCorridorOwnCount > 0) {
+                        $staggerGameMins = random_int(12, 18) * $sameCorridorOwnCount;
+                        $effectiveScale = max(1.0, (float) $ctx->match->effectiveTimeScale());
+                        $staggerRealSec = max(
+                            12 * $sameCorridorOwnCount,
+                            (int) round(($staggerGameMins * 60.0) / $effectiveScale)
+                        );
+                        $baseDep = $schedule->next_departure_at ?? now()->addSeconds(12);
+                        $schedule->update(['next_departure_at' => $baseDep->copy()->addSeconds($staggerRealSec)]);
+                    }
+                }
+
                 $idle->status = AirlineAirplaneStatusEnum::SCHEDULED;
                 $ctx->recordNewSchedule($schedule);
 
@@ -1644,14 +1960,22 @@ class AiDecisionEngine
     }
 
     /**
-     * Dispatches a physical Ferry Flight when an idle aircraft is stranded away from its home hub.
+     * Dispatches a physical Ferry Flight when an idle aircraft is stranded away from its home hub,
+     * pre-checking airspace blockades, range, runways & ILS visibility to prevent runtime warnings.
      */
     private function tryFerryStrandedAircraft(MatchAiContext $ctx, Airline $ai): bool
     {
         $home = $ctx->homeAirportByAirlineId[$ai->id] ?? null;
-        if (! $home || $ctx->isAirportUnderNotam($home->id) || $home->isUnderStorm()) {
+        if (! $home?->airport || $ctx->isAirportUnderNotam($home->id) || $home->isUnderStorm()) {
             return false;
         }
+
+        $homeMetar = $ctx->metarFor($home->airport->iata_code);
+        if ((int) ($homeMetar['visibility_m'] ?? 10000) < $home->minVisibilityMeters()) {
+            return false;
+        }
+
+        $zones = null;
 
         foreach ($ctx->fleetFor($ai->id) as $plane) {
             if ($plane->status !== AirlineAirplaneStatusEnum::IDLE
@@ -1662,12 +1986,24 @@ class AiDecisionEngine
             }
 
             $curAp = $plane->currentAirport ?? $ctx->matchAirports->get($plane->current_match_airport_id);
-            if (! $curAp || $ctx->isAirportUnderNotam($curAp->id) || $curAp->isUnderStorm()) {
+            if (! $curAp?->airport || $ctx->isAirportUnderNotam($curAp->id) || $curAp->isUnderStorm()) {
                 continue;
             }
 
-            if ($plane->airplane && ! $this->aircraftFitsRunways($ctx, $plane->airplane, $curAp, $home)) {
+            $curMetar = $ctx->metarFor($curAp->airport->iata_code);
+            if ((int) ($curMetar['visibility_m'] ?? 10000) < $curAp->minVisibilityMeters()) {
                 continue;
+            }
+
+            if ($plane->airplane) {
+                if (! $this->aircraftFitsRunways($ctx, $plane->airplane, $curAp, $home)) {
+                    continue;
+                }
+                $zones ??= $ctx->noFlyZonesFor($ai->id, fn () => $this->airspace->activeNoFlyZonesForAirline($ctx->match, $ai));
+                $route = $this->airspace->planRoute($ctx->match, $ai, $curAp, $home, $plane->airplane, $zones);
+                if ($route['path_blocked'] || ! $route['within_range']) {
+                    continue;
+                }
             }
 
             try {
@@ -1691,9 +2027,10 @@ class AiDecisionEngine
 
     /**
      * Proposes new NPV-ranked bilateral or neutral route contracts:
-     * - FIX: Non-reciprocal contracts (including neutral airports!) do NOT require a free home hub slot!
-     * - Enforces strict 2-mode rights (CARGO_BARON -> cargo_rights=true, passenger_rights=false).
-     * - Uses zero revenue share and real tariffs/discounts.
+     * - Mode-specific home slot checks (`availableCargoSlots`/`availablePaxSlots`) BEFORE setting `$wantsReciprocal = true`!
+     * - When current fleet cannot reach any hub (e.g. SYD/GRU with 5,570km B737-700, or CARGO_BARON before acquiring freighter),
+     *   evaluates reachable target hubs using affordable catalog aircraft range so deadlocks never occur!
+     * - Enforces strict 2-mode rights and zero revenue share.
      */
     private function tryProposeNewContract(
         MatchAiContext $ctx,
@@ -1706,12 +2043,11 @@ class AiDecisionEngine
             return false;
         }
 
-        $homeHasFreeSlot = $home->availableSlots() > 0;
         $fleet = $ctx->fleetFor($ai->id);
         $hasCargoFleet = false;
         $hasPaxFleet = false;
-        $minRange = 14000;
-        $maxRange = 0;
+        $playableMinRange = 14000;
+        $playableMaxRange = 0;
 
         foreach ($fleet as $p) {
             if ($p->canCarryCargo()) {
@@ -1719,19 +2055,26 @@ class AiDecisionEngine
             } else {
                 $hasPaxFleet = true;
             }
-            $r = (int) ($p->airplane?->range_km ?? 5500);
-            $minRange = min($minRange, $r);
-            $maxRange = max($maxRange, $r);
-        }
-
-        if ($maxRange <= 0) {
-            $maxRange = 6000;
-            $minRange = 2000;
         }
 
         $desiredMode = $persona->isPureCargo()
             ? FlightModeEnum::CARGO
             : ($hasPaxFleet ? FlightModeEnum::PASSENGER : FlightModeEnum::CARGO);
+
+        $minDistToAnyHub = $this->minHubDistanceFrom($ctx, $home);
+
+        // Compute range ONLY from fleet aircraft matching desiredMode that can actually reach at least one hub!
+        foreach ($fleet as $p) {
+            if (! $p->airplane || $p->effectiveFlightMode() !== $desiredMode) {
+                continue;
+            }
+            if (! $this->canAircraftReachAnyHub($ctx, $p->airplane, $home)) {
+                continue;
+            }
+            $r = (int) $p->airplane->range_km;
+            $playableMinRange = min($playableMinRange, $r);
+            $playableMaxRange = max($playableMaxRange, $r);
+        }
 
         $activeOrPendingCount = $ctx->totalContractCountByAirline[$ai->id] ?? 0;
         $desiredContracts = min(max(3, $home->max_slots + 2), max(2, count($fleet) + 2));
@@ -1740,18 +2083,50 @@ class AiDecisionEngine
             return false;
         }
 
+        // Determine strict 2-mode contract rights UP FRONT so mode-specific slot checks are exact!
+        $passengerRights = $persona->wantsPassengerRights();
+        $cargoRights = $persona->wantsCargoRights($hasCargoFleet);
+        if (! $passengerRights && ! $cargoRights) {
+            $cargoRights = true;
+        }
+
+        // Strict mode-specific home hub slot check BEFORE deciding reciprocal!
+        $homeHasModeSlots = $this->airportHasModeSlots($home, $passengerRights, $cargoRights);
+
         $connectedIds = $ctx->connectedAirportIdsByAirline[$ai->id] ?? [];
         $hasAnyActive = ! empty($ctx->activeContractsFor($ai->id));
         $memory = is_array($ai->ai_memory) ? $ai->ai_memory : [];
         $relations = is_array($memory['relations'] ?? null) ? $memory['relations'] : [];
 
-        // Representative aircraft for NPV & runway length validation (strict mode match!)
-        $sampleAc = $this->pickRepresentativeAircraft($fleet, $desiredMode);
-        $sampleMatchesMode = $sampleAc !== null && $sampleAc->effectiveFlightMode() === $desiredMode;
-        if (! $sampleMatchesMode && $desiredMode === FlightModeEnum::CARGO) {
-            // CARGO_BARON without a freighter yet: target ranges reachable by starter/mid freighters
-            $maxRange = min($maxRange, 5800);
+        // Representative aircraft for NPV & runway length validation (strict mode + reachable check!)
+        $sampleAc = null;
+        foreach ($fleet as $p) {
+            if ($p->airplane && $p->effectiveFlightMode() === $desiredMode && $this->canAircraftReachAnyHub($ctx, $p->airplane, $home)) {
+                $sampleAc = $p;
+                break;
+            }
         }
+        $sampleMatchesMode = $sampleAc !== null;
+        $sampleCatalogModel = $sampleAc?->airplane;
+
+        $maxRange = $playableMaxRange;
+        $minRange = $playableMinRange;
+
+        $usingCatalogFallback = false;
+
+        // Deadlock breaker for SYD/GRU (5,570km starter vs 6,306/7,685km nearest hub) and CARGO_BARON without freighter yet:
+        // evaluate target hubs reachable by affordable catalog aircraft (buyable or Pro+ leasable)!
+        if ($maxRange <= 0) {
+            $affordableCatalog = $this->findAffordableCatalogSample($ctx, $ai, $home, $difficulty, $persona, $desiredMode, $minDistToAnyHub);
+            if (! $affordableCatalog) {
+                return false;
+            }
+            $sampleCatalogModel = $affordableCatalog;
+            $maxRange = (int) $affordableCatalog->range_km;
+            $minRange = min(2000, $maxRange);
+            $usingCatalogFallback = true;
+        }
+
         $minDist = $minRange < 2800 ? 450 : 600;
 
         $scored = [];
@@ -1759,13 +2134,10 @@ class AiDecisionEngine
             if ($ma->id === $home->id || isset($connectedIds[$ma->id]) || ! $ma->airport) {
                 continue;
             }
-            if ($ma->availableSlots() <= 0 || $ctx->isAirportUnderNotam($ma->id)) {
+            if ($ctx->isAirportUnderNotam($ma->id)) {
                 continue;
             }
-            if ($desiredMode === FlightModeEnum::CARGO && $ma->availableCargoSlots() <= 0) {
-                continue;
-            }
-            if ($desiredMode === FlightModeEnum::PASSENGER && $ma->availablePaxSlots() <= 0) {
+            if (! $this->airportHasModeSlots($ma, $passengerRights, $cargoRights)) {
                 continue;
             }
             if ($ctx->isExclusiveBlockedFor($ai->id, $home->id, $ma->id)) {
@@ -1775,15 +2147,21 @@ class AiDecisionEngine
                 continue;
             }
 
-            // If home hub has 0 free slots, we can ONLY propose non-reciprocal (neutral or one-way) contracts!
-            $wantsReciprocal = ! $ma->isNeutral() && $homeHasFreeSlot;
+            // Never propose reciprocal if home hub lacks mode-specific (pax/cargo) slots!
+            $wantsReciprocal = ! $ma->isNeutral() && $homeHasModeSlots;
             $dist = $this->geo->distanceKm($home->airport, $ma->airport);
             if ($dist < $minDist || $dist > $maxRange) {
                 continue;
             }
 
-            if ($sampleAc?->airplane && ! $this->aircraftFitsRunways($ctx, $sampleAc->airplane, $home, $ma)) {
-                continue;
+            if ($sampleCatalogModel) {
+                if (! $this->aircraftFitsRunways($ctx, $sampleCatalogModel, $home, $ma)) {
+                    continue;
+                }
+                $icaoFuel = $this->geo->estimateIcaoFuelRequirementKg($sampleCatalogModel, (float) $dist);
+                if ($icaoFuel['total_required_kg'] > (int) $sampleCatalogModel->max_fuel_kg) {
+                    continue;
+                }
             }
 
             // Compute NPV-driven route attractiveness score
@@ -1798,6 +2176,12 @@ class AiDecisionEngine
             $npvScore = ($demandMult * 4000.0 * $idealDistBonus)
                 - ($rivals * 850.0)
                 - $tariffCostPenalty;
+
+            // When breaking a SYD/GRU starter deadlock via catalog range, favor nearest reachable hubs first
+            // so the airline's first acquired long-range plane immediately flies its initial contract!
+            if ($usingCatalogFallback && $dist <= ($minDistToAnyHub + 2500)) {
+                $npvScore += 2200.0;
+            }
 
             // HUB_MASTER actively seeks opposing geographic directions to synthesize 1-stop transit pairs!
             if ($persona === AiPersonaEnum::HUB_MASTER) {
@@ -1851,7 +2235,12 @@ class AiDecisionEngine
 
         /** @var MatchAirport $target */
         $target = $picked['airport'];
-        $reciprocal = (bool) $picked['reciprocal'];
+        if (! $this->airportHasModeSlots($target, $passengerRights, $cargoRights)) {
+            return false;
+        }
+
+        $reciprocal = (bool) $picked['reciprocal']
+            && $this->airportHasModeSlots($home, $passengerRights, $cargoRights);
 
         $price = $target->isNeutral()
             ? $neutralBasePrice
@@ -1864,13 +2253,6 @@ class AiDecisionEngine
         $minLanding = (int) ($g['landing_fee_min_per_ton'] ?? 8);
         $maxLanding = (int) ($g['landing_fee_max_per_ton'] ?? 32);
         $landing = max($minLanding, min($maxLanding, (int) ($target->default_landing_fee_per_ton ?: 14)));
-
-        // Strict 2-Mode Rights
-        $passengerRights = $persona->wantsPassengerRights();
-        $cargoRights = $persona->wantsCargoRights($hasCargoFleet);
-        if (! $passengerRights && ! $cargoRights) {
-            $cargoRights = true;
-        }
 
         $discountPct = ($persona === AiPersonaEnum::SHREWD_DIPLOMAT && ! $target->isNeutral())
             ? 8.0
@@ -1900,6 +2282,11 @@ class AiDecisionEngine
                 discountPct: $discountPct,
             );
             $ctx->recordNewContract($created);
+            if ($target->isNeutral()) {
+                $target->used_pax_slots = (int) $target->used_pax_slots + ($passengerRights ? 1 : 0);
+                $target->used_cargo_slots = (int) $target->used_cargo_slots + ($cargoRights ? 1 : 0);
+                $target->used_slots = max((int) $target->used_slots + ($passengerRights ? 1 : 0) + ($cargoRights ? 1 : 0), (int) $target->used_pax_slots + (int) $target->used_cargo_slots);
+            }
 
             return true;
         } catch (\Throwable $e) {
@@ -2120,7 +2507,7 @@ class AiDecisionEngine
                     $newExp,
                 );
                 if ($undercutRivalId !== null) {
-                    $this->adjustRelation($ai, $undercutRivalId, -4);
+                    $this->adjustRelation($ai, $undercutRivalId, -8);
                 }
                 $this->dialogue->maybeEmitEventChatter($ctx->match, $ai, 'price_war', [
                     'route' => $orig->airport->iata_code.'-'.$dest->airport->iata_code,
@@ -2144,13 +2531,15 @@ class AiDecisionEngine
     }
 
     /**
-     * Fleet Growth & P2F Conversion:
-     * - Fixes permanent fleet-growth deadlock (unschedulable/diverted/wrong-mode idle plane never blocks growth!).
-     * - Enforces pure role categories (`CARGO_BARON` => `['cargo']` ONLY!).
-     * - Classic -> Modern automatic fallback when buying.
-     * - Allows `<2500km` regional aircraft on short routes.
-     * - Validates real physical runway length in meters (`requiredTakeoffRunwayM` / `requiredLandingRunwayM`)!
-     * - Supports P2F conversion for `CARGO_BARON` when MRO >= 2 and owning a P2F-convertible passenger aircraft.
+     * Fleet Growth, P2F Conversion, Deadweight Liquidation & DSCR-Capped Leasing:
+     * - Excludes unreachable aircraft (`range_km < minDistToAnyHub` or ICAO fuel impossible) from `$schedulableIdleAtHome`
+     *   to permanently eliminate SYD & GRU geographic deadlocks!
+     * - Removes legacy `min_runway_level` filter in favor of real meter runway checks (`requiredTakeoffRunwayM` / `requiredLandingRunwayM`).
+     * - Enforces pure role categories (`CARGO_BARON` => `['cargo']` ONLY) and adds widebody fallback on isolated hubs (>6,500km).
+     * - Requires positive projected `est_net_profit / duration_hours` (0-SQL exact economics on a real target route)
+     *   and bans slow vintage/piston props (`speed_kmh < 450` or classic small props) on long routes (>1,200 km).
+     * - Liquidates idle unreachable, unconvertible wrong-mode, or chronically losing stopped aircraft!
+     * - Triggers P2F conversion for `CARGO_BARON` (Pro+/Elite/GM) when MRO >= L2 and holding a reachable P2F passenger aircraft.
      */
     private function tryGrowFleet(
         MatchAiContext $ctx,
@@ -2165,18 +2554,20 @@ class AiDecisionEngine
 
         $fleet = $ctx->fleetFor($ai->id);
 
-        // Optional P2F Conversion for CARGO_BARON (or Elite/GM) if holding a P2F-convertible idle passenger aircraft
+        // 1. P2F Conversion for CARGO_BARON (Pro+/Elite/GM) when holding a reachable P2F-convertible idle passenger aircraft
+        $canP2f = $difficulty->canUseP2fConversion() || ($persona->isPureCargo() && $difficulty === AiDifficultyEnum::PROFESSIONAL);
         if ($persona->isPureCargo()
-            && $difficulty->canUseP2fConversion()
+            && $canP2f
             && $home->supportsP2fConversion()
             && method_exists($this->fleet, 'convertPassengerToFreighter')) {
             foreach ($fleet as $ac) {
                 if ($ac->status === AirlineAirplaneStatusEnum::IDLE
                     && $ac->effectiveFlightMode() === FlightModeEnum::PASSENGER
                     && $ac->airplane?->isP2fConvertible()
-                    && $ac->current_match_airport_id === $home->id) {
+                    && $ac->current_match_airport_id === $home->id
+                    && $this->canAircraftReachAnyHub($ctx, $ac->airplane, $home)) {
                     $p2fCost = (int) $ac->airplane->p2f_conversion_cost;
-                    if ($p2fCost > 0 && $ai->balanceInt >= ($p2fCost + 4_000_000)) {
+                    if ($p2fCost > 0 && $ai->balanceInt >= ($p2fCost + 3_000_000)) {
                         try {
                             $this->fleet->convertPassengerToFreighter($ai->fresh(), $ac);
                             $ac->status = AirlineAirplaneStatusEnum::P2F_CONVERTING;
@@ -2197,21 +2588,33 @@ class AiDecisionEngine
             }
         }
 
-        // FIX PERMANENT FLEET-GROWTH DEADLOCK:
-        // Count ONLY schedulable idle aircraft at home hub matching this persona's active flight mode!
-        // A diverted, damaged, stranded, or wrong-mode idle plane MUST NEVER freeze fleet growth forever.
+        // 2. Liquidate idle deadweight (unreachable starter at SYD/GRU once >=2 owned, unconvertible wrong-mode,
+        //    or stopped aircraft that repeatedly lost money!)
+        if ($this->tryLiquidateDeadweightAircraft($ctx, $ai, $home, $difficulty, $persona)) {
+            return true;
+        }
+
+        // 3. FIX PERMANENT GEOGRAPHIC & ROLE FLEET-GROWTH DEADLOCK:
+        // Count ONLY schedulable idle aircraft at home hub that match this persona's flight mode
+        // AND can actually reach at least one other world hub (range + runway meters + ICAO fuel)!
         $schedulableIdleAtHome = 0;
+        $hasReachablePlayableAircraft = false;
         $hasPrivateJet = false;
         foreach ($fleet as $ac) {
             if ($ac->airplane?->isPrivateJet()) {
                 $hasPrivateJet = true;
             }
             $matchesPersonaRole = ! $persona->isPureCargo() || $ac->canCarryCargo();
+            $canReachAnyHub = $ac->airplane !== null && $this->canAircraftReachAnyHub($ctx, $ac->airplane, $home);
+            if ($matchesPersonaRole && $canReachAnyHub) {
+                $hasReachablePlayableAircraft = true;
+            }
             if ($ac->status === AirlineAirplaneStatusEnum::IDLE
                 && ! $ac->isGroundedAtDiversion()
                 && $ac->current_match_airport_id === $home->id
                 && $ac->condition >= 45.0
-                && $matchesPersonaRole) {
+                && $matchesPersonaRole
+                && $canReachAnyHub) {
                 $schedulableIdleAtHome++;
             }
         }
@@ -2222,46 +2625,58 @@ class AiDecisionEngine
         }
 
         $safetyReserve = $difficulty->fleetSafetyReserveUsd();
+        // If airline has ZERO reachable playable aircraft & ZERO active schedules (e.g. SYD/GRU/CARGO_BARON start),
+        // relax cash reserve so it can immediately break out of deadlock!
+        $isDeadlockedStart = ! $hasReachablePlayableAircraft && empty($ctx->schedulesFor($ai->id));
+        if ($isDeadlockedStart) {
+            $safetyReserve = min($safetyReserve, 3_000_000);
+        }
+
         $spendable = $ai->balanceInt - $safetyReserve;
         if ($spendable < 1_000_000) {
             return false;
         }
 
+        $minDistToAnyHub = $this->minHubDistanceFrom($ctx, $home);
         $categories = $persona->preferredCategories();
-        // LUXURY_FLAGSHIP actively acquires at least 1 Private Jet for VIP charters once established
+
+        // Isolated long-haul hubs (SYD 6,306km, GRU 7,685km): ensure non-cargo personas like LCC_SHARK can also
+        // acquire widebodies when nearest hub exceeds narrowbody sweet spot!
+        if (! $persona->isPureCargo() && $minDistToAnyHub > 6500 && ! in_array('widebody', $categories, true)) {
+            $categories[] = 'widebody';
+        }
+
+        // LUXURY_FLAGSHIP actively acquires at least 1 Private Jet (buy or lease) for VIP charters once established
         $seekingPrivateJet = $persona === AiPersonaEnum::LUXURY_FLAGSHIP
             && ! $hasPrivateJet
             && count($fleet) >= 2
-            && $spendable >= 15_000_000;
+            && ($spendable >= 14_000_000 || ($difficulty !== AiDifficultyEnum::AMATEUR && $spendable >= 1_500_000));
         if ($seekingPrivateJet) {
             $categories = ['private'];
         }
 
         $homeElevFt = (int) ($home->airport->elevation_ft ?? 0);
         $homeRunwayM = $home->runwayLengthM();
-        $maxRunwayLvl = $home->maxSupportedRunwayLevel();
+        $minRangeKm = max($minDistToAnyHub, in_array('regional', $categories, true) ? 900 : 1800);
 
-        // Allow regional aircraft (< 2500 km) whenever profitable short hubs exist within reach!
-        $minRangeKm = in_array('regional', $categories, true) ? 900 : 1800;
-
-        // Precompute destination runway lengths reachable from home hub (O(20) in memory)
+        // Precompute reachable candidate destination hubs (O(20) in memory, real meters only — NO legacy min_runway_level!)
         $reachableHubs = [];
         foreach ($ctx->matchAirports as $ma) {
             if ($ma->id === $home->id || ! $ma->airport) {
                 continue;
             }
             $reachableHubs[] = [
+                'airport' => $ma,
                 'dist' => $this->geo->distanceKm($home->airport, $ma->airport),
                 'runway_m' => $ma->runwayLengthM(),
                 'elev_ft' => (int) ($ma->airport->elevation_ft ?? 0),
-                'runway_lvl' => $ma->maxSupportedRunwayLevel(),
+                'demand' => (float) ($ma->airport->demand_weight ?? 1.0),
             ];
         }
 
-        // Filter static in-memory Airplane catalog (0 DB queries!)
+        // Filter static in-memory Airplane catalog (0 DB queries; real runway meters & ICAO fuel verified!)
         $catalog = MatchAiContext::airplaneCatalog()->filter(function (Airplane $ap) use (
             $categories,
-            $maxRunwayLvl,
             $minRangeKm,
             $homeElevFt,
             $homeRunwayM,
@@ -2274,21 +2689,33 @@ class AiDecisionEngine
             if ($persona->isPureCargo() && ! $ap->isCargoOnly()) {
                 return false;
             }
-            if ((int) $ap->min_runway_level > $maxRunwayLvl || (int) $ap->range_km < $minRangeKm) {
+            if ((int) $ap->range_km < $minRangeKm) {
                 return false;
             }
-            // Validate real runway length in meters at home hub!
+            // Validate real runway length in meters at home hub (no legacy min_runway_level!)
             if ($ap->requiredTakeoffRunwayM($homeElevFt) > $homeRunwayM
                 || $ap->requiredLandingRunwayM($homeElevFt) > $homeRunwayM) {
                 return false;
             }
 
-            // Ensure at least 1 reachable world hub also supports this aircraft's real runway length & range!
+            // Ban slow WWII/piston props (< 450 km/h) or tiny classic/vintage props (< 50 seats) on long routes (> 1,200 km)
+            $isProp = ($ap->icon_class === 'prop') || ((int) $ap->speed_kmh < 560);
+            $isSlowVintageProp = (int) $ap->speed_kmh < 450
+                || ($isProp && in_array($ap->era, [AirplaneEraEnum::VINTAGE, AirplaneEraEnum::CLASSIC], true) && (int) $ap->base_seats < 50);
+
             foreach ($reachableHubs as $h) {
-                if ($h['dist'] <= $ap->range_km
-                    && $ap->min_runway_level <= $h['runway_lvl']
-                    && $ap->requiredTakeoffRunwayM($h['elev_ft']) <= $h['runway_m']
-                    && $ap->requiredLandingRunwayM($h['elev_ft']) <= $h['runway_m']) {
+                if ($h['dist'] > (int) $ap->range_km) {
+                    continue;
+                }
+                if ($isSlowVintageProp && $h['dist'] > 1200) {
+                    continue;
+                }
+                if ($ap->requiredTakeoffRunwayM($h['elev_ft']) > $h['runway_m']
+                    || $ap->requiredLandingRunwayM($h['elev_ft']) > $h['runway_m']) {
+                    continue;
+                }
+                $icaoFuel = $this->geo->estimateIcaoFuelRequirementKg($ap, (float) $h['dist']);
+                if ($icaoFuel['total_required_kg'] <= (int) $ap->max_fuel_kg) {
                     return true;
                 }
             }
@@ -2300,43 +2727,108 @@ class AiDecisionEngine
             return false;
         }
 
+        // Pre-select best real target hub for profitability validation per model (active + pending contracts preferred!)
+        $activeTargets = [];
+        foreach ($ctx->openContracts as $c) {
+            if ($c->proposer_airline_id !== $ai->id && ! ($c->target_airline_id === $ai->id && $c->is_reciprocal)) {
+                continue;
+            }
+            if ($persona->isPureCargo() && ! $c->allowsCargo()) {
+                continue;
+            }
+            if (! $persona->isPureCargo() && ! $c->allowsPassenger()) {
+                continue;
+            }
+            $otherAp = $c->origin_match_airport_id === $home->id ? $c->destinationAirport : $c->originAirport;
+            if ($otherAp?->airport && $otherAp->id !== $home->id) {
+                $activeTargets[$otherAp->id] = [
+                    'airport' => $otherAp,
+                    'dist' => $this->geo->distanceKm($home->airport, $otherAp->airport),
+                    'runway_m' => $otherAp->runwayLengthM(),
+                    'elev_ft' => (int) ($otherAp->airport->elevation_ft ?? 0),
+                    'demand' => (float) ($otherAp->airport->demand_weight ?? 1.0),
+                ];
+            }
+        }
+
         $fuelIndex = (float) $ctx->match->global_fuel_index;
-        $preferClassic = $fuelIndex <= 0.96 || ($persona === AiPersonaEnum::LCC_SHARK && $fuelIndex < 1.12);
+        $preferClassic = $fuelIndex <= 0.96 || ($persona === AiPersonaEnum::LCC_SHARK && $fuelIndex < 1.08);
 
-        // Classic -> Modern (or Modern -> Classic) automatic fallback when buying outright!
-        // Note: aircraft_specs.json purchase_price already holds real Net Market / Used Market USD prices.
-        $buyCandidate = null;
+        // Evaluate affordable BUY candidates with strict positive projected net_profit / duration_hours!
+        $bestBuy = null;
+        $bestBuyLayout = null;
+        $bestBuyScore = -INF;
+
         foreach ([$preferClassic, ! $preferClassic] as $classicFlag) {
-            $buyCandidate = $catalog
-                ->filter(static function (Airplane $ap) use ($classicFlag, $spendable): bool {
-                    if ((bool) $ap->is_used_market_only !== $classicFlag) {
-                        return false;
+            $affordableModels = $catalog->filter(static function (Airplane $ap) use ($classicFlag, $spendable): bool {
+                return (bool) $ap->is_used_market_only === $classicFlag
+                    && (int) $ap->purchase_price <= $spendable;
+            });
+
+            foreach ($affordableModels as $ap) {
+                $preferAllVip = $persona === AiPersonaEnum::LUXURY_FLAGSHIP && count($fleet) >= 2 && ! $ap->isPrivateJet() && $ap->category->supportsCabinConfig() && random_int(1, 100) <= 30;
+                $layout = $persona->cabinLayoutForAirplane($ap, $preferAllVip);
+
+                // Special case: Private Jet bought specifically for VIP charter market
+                if ($seekingPrivateJet && $ap->isPrivateJet()) {
+                    $score = (float) $ap->range_km * 10.0 + ((float) $ap->base_seats * 500.0) - ((float) $ap->fuel_burn_kg_per_km * 2000.0);
+                    if ($score > $bestBuyScore) {
+                        $bestBuyScore = $score;
+                        $bestBuy = $ap;
+                        $bestBuyLayout = $layout;
                     }
 
-                    return (int) $ap->purchase_price <= $spendable;
-                })
-                ->sortByDesc(static function (Airplane $ap) use ($persona): float {
-                    if ($persona->isPureCargo()) {
-                        return $ap->effectiveCargoKg() / max(1.0, (float) $ap->fuel_burn_kg_per_km);
-                    }
-                    if ($persona === AiPersonaEnum::LCC_SHARK) {
-                        return ($ap->max_exit_seats ?: $ap->base_seats) / max(1.0, (float) $ap->fuel_burn_kg_per_km);
-                    }
+                    continue;
+                }
 
-                    return (float) $ap->purchase_price;
-                })
-                ->first();
+                $econ = $this->evaluateCatalogCandidateEconomics(
+                    $ctx,
+                    $ai,
+                    $ap,
+                    $layout,
+                    $home,
+                    $activeTargets,
+                    $reachableHubs,
+                    $persona,
+                    $difficulty
+                );
 
-            if ($buyCandidate) {
+                // STRICT PROFITABILITY GATE: never buy unprofitable vintage props or money-bleeding models!
+                if (! $econ['feasible'] || $econ['est_net_profit'] <= 1_500 || $econ['net_per_hour'] <= 800.0) {
+                    continue;
+                }
+
+                // Era quality multiplier: strongly favor modern & classic jets over vintage gas-guzzlers / slow props
+                $eraMult = match ($ap->era) {
+                    AirplaneEraEnum::MODERN => 1.25,
+                    AirplaneEraEnum::CLASSIC => 1.00,
+                    AirplaneEraEnum::SUPERSONIC => $persona === AiPersonaEnum::LUXURY_FLAGSHIP ? 1.15 : 0.90,
+                    AirplaneEraEnum::VINTAGE => ((int) $ap->speed_kmh < 500) ? 0.35 : 0.72,
+                };
+
+                $capitalEfficiency = $econ['net_per_hour'] / max(1.0, sqrt(((float) $ap->purchase_price) / 15_000_000.0));
+                $score = ($persona === AiPersonaEnum::LCC_SHARK ? $capitalEfficiency : $econ['net_per_hour']) * $eraMult;
+
+                // Strongly prefer models that can immediately fly our active/pending contracts over uncontracted routes!
+                if (! empty($activeTargets)) {
+                    $score *= $econ['matches_contract'] ? 2.8 : 0.30;
+                }
+
+                if ($score > $bestBuyScore) {
+                    $bestBuyScore = $score;
+                    $bestBuy = $ap;
+                    $bestBuyLayout = $layout;
+                }
+            }
+
+            if ($bestBuy !== null) {
                 break;
             }
         }
 
-        if ($buyCandidate) {
-            $preferAllVip = $persona === AiPersonaEnum::LUXURY_FLAGSHIP && count($fleet) >= 2 && random_int(1, 100) <= 35;
-            $layout = $persona->cabinLayoutForAirplane($buyCandidate, $preferAllVip);
+        if ($bestBuy && $bestBuyLayout) {
             try {
-                $newPlane = $this->fleet->buyNewOrClassicFromMarket($ai, $buyCandidate, $layout);
+                $newPlane = $this->fleet->buyNewOrClassicFromMarket($ai, $bestBuy, $bestBuyLayout);
                 $ctx->recordNewAircraft($newPlane);
 
                 return true;
@@ -2345,48 +2837,265 @@ class AiDecisionEngine
                     'match_id' => $ctx->match->id,
                     'airline_id' => $ai->id,
                     'action' => 'buy_aircraft',
-                    'airplane_slug' => $buyCandidate->slug,
+                    'airplane_slug' => $bestBuy->slug,
                     'error' => $e->getMessage(),
                 ]);
             }
         }
 
-        // Smart LRF Market Dry-Lease fallback for Professional+ AIs (2-month refundable deposit = 0.85%*2 = 1.7%)
-        if ($difficulty !== AiDifficultyEnum::AMATEUR && count($fleet) < max(6, $home->max_slots)) {
-            $leaseCandidate = $catalog
-                ->filter(function (Airplane $ap) use ($spendable): bool {
-                    if ($ap->is_used_market_only) {
-                        return false;
+        // 4. Smart LRF Market Dry-Lease fallback with active lease cap + cash-flow DSCR cap (< 35% of hourly operating profit)!
+        return $this->tryLeaseAircraft(
+            $ctx,
+            $ai,
+            $home,
+            $catalog,
+            $activeTargets,
+            $reachableHubs,
+            $spendable,
+            $difficulty,
+            $persona,
+            $activeContractsCount,
+            $isDeadlockedStart,
+        );
+    }
+
+    /**
+     * DSCR-Capped & Contract-Capped Market Aircraft Leasing:
+     * - Caps active leases to `min(max(2, activeContractsCount), max(2, ceil(max_slots * 0.75)))` (no 40-lease spam!).
+     * - Enforces cash-flow Debt-Service Coverage Ratio: projected hourly lease payments < 35% of realized hourly operating profit!
+     * - Requires positive projected net profit per hour AFTER subtracting hourly lease rate.
+     *
+     * @param  Collection<int, Airplane>  $catalog
+     * @param  array<int, array<string, mixed>>  $activeTargets
+     * @param  array<int, array<string, mixed>>  $reachableHubs
+     */
+    private function tryLeaseAircraft(
+        MatchAiContext $ctx,
+        Airline $ai,
+        MatchAirport $home,
+        Collection $catalog,
+        array $activeTargets,
+        array $reachableHubs,
+        int $spendable,
+        AiDifficultyEnum $difficulty,
+        AiPersonaEnum $persona,
+        int $activeContractsCount,
+        bool $isDeadlockedStart = false,
+    ): bool {
+        if ($difficulty === AiDifficultyEnum::AMATEUR) {
+            return false;
+        }
+
+        $activeLeaseCount = $ctx->activeLeaseCountFor($ai->id);
+        $ownedCount = count($ctx->ownedFleetFor($ai->id));
+        $maxLeases = min(
+            max(2, $activeContractsCount),
+            max(2, (int) floor($home->max_slots / 3)),
+            $isDeadlockedStart ? 1 : max(1, $ownedCount)
+        );
+        if ($activeLeaseCount >= $maxLeases) {
+            return false;
+        }
+
+        $currentHourlyLease = $ctx->hourlyLeaseCostFor($ai->id);
+        $hourlyOperatingProfit = $this->estimateAirlineHourlyOperatingProfit($ctx, $ai);
+
+        // Unless breaking a 0-playable-aircraft start deadlock on the very first lease, require realized positive operating cash flow!
+        $allowFirstDeadlockLease = $isDeadlockedStart && $activeLeaseCount === 0;
+        if (! $allowFirstDeadlockLease && $hourlyOperatingProfit <= 0.0) {
+            return false;
+        }
+
+        $bestLeaseModel = null;
+        $bestLeaseLayout = null;
+        $bestLeaseScore = -INF;
+
+        foreach ($catalog as $ap) {
+            if ($ap->is_used_market_only) {
+                continue;
+            }
+            $terms = $this->fleet->calculateLeaseTerms((int) $ap->purchase_price);
+            if ($terms['deposit_amount'] > $spendable) {
+                continue;
+            }
+
+            $layout = $persona->cabinLayoutForAirplane($ap);
+
+            // Private Jets for LUXURY_FLAGSHIP VIP charter operations: gate by DSCR against realized profit!
+            if ($persona === AiPersonaEnum::LUXURY_FLAGSHIP && $ap->isPrivateJet()) {
+                $projectedHourlyLease = (float) ($currentHourlyLease + $terms['hourly_rate']);
+                if ($hourlyOperatingProfit > 0.0 && $projectedHourlyLease < ($hourlyOperatingProfit * 0.35)) {
+                    $pScore = (float) $ap->range_km * 10.0 + ((float) $ap->base_seats * 500.0) - ((float) $terms['hourly_rate'] * 5.0);
+                    if ($pScore > $bestLeaseScore) {
+                        $bestLeaseScore = $pScore;
+                        $bestLeaseModel = $ap;
+                        $bestLeaseLayout = $layout;
                     }
-                    $terms = $this->fleet->calculateLeaseTerms((int) $ap->purchase_price);
-
-                    return $terms['deposit_amount'] <= $spendable;
-                })
-                ->sortByDesc(static fn (Airplane $ap): float => $persona->isPureCargo() ? (float) $ap->effectiveCargoKg() : (float) $ap->range_km)
-                ->first();
-
-            if ($leaseCandidate) {
-                $layout = $persona->cabinLayoutForAirplane($leaseCandidate);
-                try {
-                    $lease = $this->fleet->leaseFromMarket($ai, $leaseCandidate, 30, $layout);
-                    if ($lease->airlineAirplane) {
-                        $ctx->recordNewAircraft($lease->airlineAirplane);
-                    }
-
-                    return true;
-                } catch (\Throwable $e) {
-                    Log::warning('AI action skipped', [
-                        'match_id' => $ctx->match->id,
-                        'airline_id' => $ai->id,
-                        'action' => 'lease_aircraft',
-                        'airplane_slug' => $leaseCandidate->slug,
-                        'error' => $e->getMessage(),
-                    ]);
                 }
+
+                continue;
+            }
+
+            $econ = $this->evaluateCatalogCandidateEconomics(
+                $ctx,
+                $ai,
+                $ap,
+                $layout,
+                $home,
+                $activeTargets,
+                $reachableHubs,
+                $persona,
+                $difficulty
+            );
+
+            if (! $econ['feasible'] || $econ['est_net_profit'] <= 2_000) {
+                continue;
+            }
+
+            $netAfterLeasePerHr = $econ['net_per_hour'] - (float) $terms['hourly_rate'];
+            if ($netAfterLeasePerHr <= 1_000.0) {
+                continue;
+            }
+
+            // Cash-flow DSCR cap: total hourly lease payments MUST stay strictly below 35% of hourly operating profit
+            // (and tighten to 25% once already holding >= 2 active leases)!
+            $dscrCapRatio = $activeLeaseCount >= 2 ? 0.25 : 0.35;
+            $projectedHourlyLease = (float) ($currentHourlyLease + $terms['hourly_rate']);
+            $dscrBasisProfit = $allowFirstDeadlockLease
+                ? $econ['net_per_hour']
+                : $hourlyOperatingProfit;
+
+            if ($projectedHourlyLease >= ($dscrBasisProfit * $dscrCapRatio)) {
+                continue;
+            }
+
+            $leaseScore = $netAfterLeasePerHr * (! empty($activeTargets) ? ($econ['matches_contract'] ? 2.5 : 0.35) : 1.0);
+            if ($leaseScore > $bestLeaseScore) {
+                $bestLeaseScore = $leaseScore;
+                $bestLeaseModel = $ap;
+                $bestLeaseLayout = $layout;
+            }
+        }
+
+        if (! $bestLeaseModel || ! $bestLeaseLayout) {
+            return false;
+        }
+
+        try {
+            $lease = $this->fleet->leaseFromMarket($ai, $bestLeaseModel, 30, $bestLeaseLayout);
+            $ctx->recordNewLease($lease);
+            if ($lease->airlineAirplane) {
+                $ctx->recordNewAircraft($lease->airlineAirplane);
+            }
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning('AI action skipped', [
+                'match_id' => $ctx->match->id,
+                'airline_id' => $ai->id,
+                'action' => 'lease_aircraft',
+                'airplane_slug' => $bestLeaseModel->slug,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * Liquidates owned idle deadweight aircraft to recover cash:
+     * 1. Unreachable starter/aircraft that cannot reach ANY hub from home (e.g. SYD/GRU B737-700 once 2nd plane owned).
+     * 2. Unconvertible wrong-mode passenger starter held by CARGO_BARON (when Amateur or unreachable for P2F).
+     * 3. Stopped idle aircraft (e.g. vintage props) that repeatedly lost money across recent flights.
+     */
+    private function tryLiquidateDeadweightAircraft(
+        MatchAiContext $ctx,
+        Airline $ai,
+        MatchAirport $home,
+        AiDifficultyEnum $difficulty,
+        AiPersonaEnum $persona,
+    ): bool {
+        $owned = $ctx->ownedFleetFor($ai->id);
+        $ownedCount = count($owned);
+        if ($ownedCount === 0) {
+            return false;
+        }
+
+        $canP2f = $difficulty->canUseP2fConversion() || ($persona->isPureCargo() && $difficulty === AiDifficultyEnum::PROFESSIONAL);
+
+        foreach ($owned as $ac) {
+            if ($ac->operator_airline_id !== $ai->id
+                || $ac->status !== AirlineAirplaneStatusEnum::IDLE
+                || $ac->isGroundedAtDiversion()
+                || ! $ac->airplane
+                || $this->isLeasedAircraft($ac)) {
+                continue;
+            }
+
+            // FleetManagementService::sellInstantToMarket() forbids selling the sole starter aircraft
+            if ($ac->is_starter && $ownedCount <= 1) {
+                continue;
+            }
+
+            $canReachAnyHub = $this->canAircraftReachAnyHub($ctx, $ac->airplane, $home);
+            $shouldSell = false;
+
+            if (! $canReachAnyHub) {
+                $shouldSell = true;
+            } elseif ($persona->isPureCargo() && $ac->effectiveFlightMode() !== FlightModeEnum::CARGO) {
+                // Keep reachable P2F-convertible passenger starter if this AI will convert it via MRO L2; otherwise liquidate!
+                if (! $canP2f || ! $ac->airplane->isP2fConvertible()) {
+                    $shouldSell = true;
+                }
+            } else {
+                // Liquidate stopped idle aircraft that repeatedly lost money
+                $recentAcFlights = $ctx->recentFlightsByAircraft[$ac->id] ?? [];
+                if (count($recentAcFlights) >= 2) {
+                    $avgNet = array_sum(array_map(static fn (Flight $f): int => (int) $f->net_profit, $recentAcFlights)) / count($recentAcFlights);
+                    if ($avgNet < 0) {
+                        $shouldSell = true;
+                    }
+                } elseif (count($recentAcFlights) >= 1
+                    && (int) $recentAcFlights[0]->net_profit < 0
+                    && (int) $ac->airplane->speed_kmh < 450) {
+                    $shouldSell = true;
+                }
+            }
+
+            if (! $shouldSell) {
+                continue;
+            }
+
+            try {
+                $this->fleet->sellInstantToMarket($ai->fresh(), $ac);
+                $ctx->removeAircraft($ac);
+
+                return true;
+            } catch (\Throwable $e) {
+                Log::warning('AI action skipped', [
+                    'match_id' => $ctx->match->id,
+                    'airline_id' => $ai->id,
+                    'action' => 'liquidate_deadweight_aircraft',
+                    'aircraft_id' => $ac->id,
+                    'error' => $e->getMessage(),
+                ]);
             }
         }
 
         return false;
+    }
+
+    private function isLeasedAircraft(AirlineAirplane $aircraft): bool
+    {
+        if ((int) $aircraft->purchase_value <= 0) {
+            return true;
+        }
+
+        if ($aircraft->relationLoaded('activeLease')) {
+            return $aircraft->activeLease !== null;
+        }
+
+        return $aircraft->activeLease()->exists();
     }
 
     /**
@@ -2411,6 +3120,17 @@ class AiDecisionEngine
             return false;
         }
 
+        // ROI Guard: never sink $28M-$55M into L3+ runway expansion with 0 active schedules (unless 100% slot-saturated
+        // or forced by an incoming contract) or < 16h remaining game time!
+        $remainingGameHours = $this->remainingMatchGameHours($ctx->match);
+        $activeScheduleCount = count($ctx->schedulesFor($ai->id));
+        if ($remainingGameHours < 16.0 && ! $forceForIncomingContract) {
+            return false;
+        }
+        if ($nextLvl >= 3 && $activeScheduleCount === 0 && ! $forceForIncomingContract && $home->availableSlots() > 0) {
+            return false;
+        }
+
         $availSlots = $home->availableSlots();
         $liveStats = $ctx->liveSlotStats($home);
         $fleetCount = count($ctx->fleetFor($ai->id));
@@ -2426,7 +3146,7 @@ class AiDecisionEngine
             || $modeSlotTight
             || $hasBlockedIncomingContract
             || $isCongested
-            || ($difficulty !== AiDifficultyEnum::AMATEUR && $fleetCount >= max(3, $home->max_slots - 1));
+            || ($difficulty !== AiDifficultyEnum::AMATEUR && $activeScheduleCount >= max(3, $home->max_slots - 1));
 
         if (! $needsSlotHeadroom) {
             return false;
@@ -2437,22 +3157,26 @@ class AiDecisionEngine
 
         // Smart Expansion Loan for Professional+ AIs if cash is slightly short for urgent runway expansion
         if ($ai->balanceInt < $neededTotal && $difficulty !== AiDifficultyEnum::AMATEUR) {
-            $shortfall = $neededTotal - $ai->balanceInt;
+            $ai->refresh();
+            $shortfall = max(0, $neededTotal - $ai->balanceInt);
             $eq = $this->finance->calculateAssetEquity($ai);
             $maxCap = (int) round(($eq['fleet_value'] + $eq['airport_value']) * (float) config('game.finance.emergency_loan_max_equity_ratio', 0.40));
             $loanRoom = max(0, $maxCap - (int) $ai->loan_balance);
-            if ($loanRoom >= $shortfall && $shortfall <= ($cost * 0.85)) {
-                $borrow = (int) (ceil($shortfall / 100_000) * 100_000);
-                try {
-                    $this->finance->takeEmergencyLoan($ai->fresh(), min($loanRoom, $borrow));
-                    $ai->refresh();
-                } catch (\Throwable $e) {
-                    Log::warning('AI action skipped', [
-                        'match_id' => $ctx->match->id,
-                        'airline_id' => $ai->id,
-                        'action' => 'runway_expansion_loan',
-                        'error' => $e->getMessage(),
-                    ]);
+            if ($shortfall > 0 && $loanRoom >= $shortfall && $shortfall <= ($cost * 0.85)) {
+                $borrow = min($loanRoom, (int) (ceil($shortfall / 100_000) * 100_000));
+                $loanAmount = min($loanRoom, (int) (floor($borrow / 100_000) * 100_000));
+                if ($loanAmount >= 50_000) {
+                    try {
+                        $this->finance->takeEmergencyLoan($ai->fresh(), $loanAmount);
+                        $ai->refresh();
+                    } catch (\Throwable $e) {
+                        Log::warning('AI action skipped', [
+                            'match_id' => $ctx->match->id,
+                            'airline_id' => $ai->id,
+                            'action' => 'runway_expansion_loan',
+                            'error' => $e->getMessage(),
+                        ]);
+                    }
                 }
             }
         }
@@ -2484,8 +3208,12 @@ class AiDecisionEngine
     }
 
     /**
-     * Upgrades the 4 real-world airport modules (runway_atc, passenger_terminal, cargo_terminal, mro_hangar)
-     * in persona-aligned priority order.
+     * ROI-Gated Hub Upgrades (4 real modules: runway_atc, passenger_terminal, cargo_terminal, mro_hangar):
+     * - Never sinks capex when remaining match game hours < 24h (cannot amortize capex).
+     * - Never sinks $28M-$55M into L3+ upgrades when airline has 0 active flights/schedules!
+     * - Prioritizes `mro_hangar` L2 ahead of L3+ terminal/runway upgrades for `CARGO_BARON` owning a reachable
+     *   P2F-convertible passenger aircraft so P2F conversion actually unlocks and executes!
+     * - Skips irrelevant terminal types (`passenger_terminal` for CARGO_BARON; `cargo_terminal` without cargo fleet).
      */
     private function tryUpgradeAirport(
         MatchAiContext $ctx,
@@ -2498,6 +3226,36 @@ class AiDecisionEngine
             return false;
         }
 
+        // ROI Horizon Gate: do not sink non-amortizable hub capex with < 24 game hours remaining
+        $remainingGameHours = $this->remainingMatchGameHours($ctx->match);
+        if ($remainingGameHours < 24.0) {
+            return false;
+        }
+
+        $schedules = $ctx->schedulesFor($ai->id);
+        $activeScheduleCount = count($schedules);
+        $activeFlightCount = 0;
+        foreach ($ctx->activeFlights as $fl) {
+            if ($fl->airline_id === $ai->id) {
+                $activeFlightCount++;
+            }
+        }
+        $hasActiveOps = $activeScheduleCount > 0 || $activeFlightCount > 0;
+
+        $fleet = $ctx->fleetFor($ai->id);
+        $hasCargoFleet = false;
+        foreach ($fleet as $p) {
+            if ($p->canCarryCargo()) {
+                $hasCargoFleet = true;
+                break;
+            }
+        }
+
+        $prioritizeP2fMro = $persona->isPureCargo()
+            && $difficulty !== AiDifficultyEnum::AMATEUR
+            && $home->effectiveMroLevel() < 2
+            && $this->hasReachableP2fCandidate($ctx, $ai, $home);
+
         $modulesCfg = config('game.airport_modules', []);
         $colMap = [
             'runway_atc' => 'runway_level',
@@ -2508,7 +3266,7 @@ class AiDecisionEngine
 
         $safetyBuffer = $difficulty->airportSafetyReserveUsd();
 
-        foreach ($persona->airportUpgradeOrder() as $modKey) {
+        foreach ($persona->airportUpgradeOrder($prioritizeP2fMro) as $modKey) {
             $col = $colMap[$modKey] ?? null;
             if (! $col) {
                 continue;
@@ -2519,8 +3277,43 @@ class AiDecisionEngine
                 continue;
             }
 
-            $urgentRunway = $modKey === 'runway_atc' && $home->availableSlots() <= 1 && $ai->balanceInt >= ($cost + 1_000_000);
-            if ($urgentRunway || $ai->balanceInt >= ($cost + $safetyBuffer)) {
+            // Never invest in passenger_terminal for pure CARGO_BARON or cargo_terminal without cargo strategy/fleet
+            if ($modKey === 'passenger_terminal' && $persona->isPureCargo()) {
+                continue;
+            }
+            if ($modKey === 'cargo_terminal' && ! $persona->isPureCargo() && ! $hasCargoFleet) {
+                continue;
+            }
+
+            // Strict ROI Gate: NEVER sink L3+ ($22M-$55M) capex with 0 active flights/schedules!
+            if ($nextLvl >= 3 && ! $hasActiveOps) {
+                continue;
+            }
+
+            // For runway_atc L3+ ($28M/$55M): require genuine slot utilization & >= 2 active schedules & >= 36h remaining
+            if ($modKey === 'runway_atc' && $nextLvl >= 3) {
+                $slotUtilization = $home->max_slots > 0 ? ($home->used_slots / $home->max_slots) : 0.0;
+                if ($activeScheduleCount < 2 || ($home->availableSlots() > 2 && $slotUtilization < 0.70) || $remainingGameHours < 36.0) {
+                    continue;
+                }
+            }
+
+            // For passenger/cargo terminals L2+: require active operations (except CARGO_BARON MRO L2 for P2F!)
+            if (in_array($modKey, ['passenger_terminal', 'cargo_terminal'], true) && ! $hasActiveOps) {
+                continue;
+            }
+
+            // For mro_hangar L3+: require meaningful fleet size to amortize discount
+            if ($modKey === 'mro_hangar' && $nextLvl >= 3 && (count($fleet) < 4 || $activeScheduleCount < 2)) {
+                continue;
+            }
+
+            // Prioritize MRO L2 for CARGO_BARON holding a P2F-convertible passenger aircraft with relaxed reserve!
+            $isPriorityP2fMro = $modKey === 'mro_hangar' && $nextLvl === 2 && $prioritizeP2fMro;
+            $effectiveBuffer = $isPriorityP2fMro ? min($safetyBuffer, 4_500_000) : $safetyBuffer;
+            $urgentRunway = $modKey === 'runway_atc' && $hasActiveOps && $home->availableSlots() <= 1 && $ai->balanceInt >= ($cost + 1_000_000);
+
+            if ($urgentRunway || $ai->balanceInt >= ($cost + $effectiveBuffer)) {
                 $serviceKey = $this->resolveUpgradeModuleKey($modKey);
                 try {
                     $upgraded = $this->airports->upgradeModule($ai, $home, $serviceKey);
@@ -2543,23 +3336,25 @@ class AiDecisionEngine
 
     /**
      * Optimizes hub airport tariffs (landing, pax terminal, cargo handling, transit fees — zero revenue share!)
-     * especially for HUB_MASTER (attracting 1-stop connecting airlines), CARGO_BARON, and LUXURY_FLAGSHIP.
+     * with a tightened, continuous demand/utilization/terminal-level response so Grandmaster & Pro actively tune tariffs.
      */
     private function tryOptimizeHubTariffs(
         MatchAiContext $ctx,
         Airline $ai,
         AiPersonaEnum $persona,
         Carbon $now,
+        float $speedScale = 1.0,
     ): bool {
         $home = $ctx->homeAirportByAirlineId[$ai->id] ?? null;
-        if (! $home || (int) $ctx->match->game_clock_minutes < 60) {
+        if (! $home || (int) $ctx->match->game_clock_minutes < 45) {
             return false;
         }
 
+        $cooldownSec = max(45, (int) round(180 / max(0.5, $speedScale)));
         $memory = is_array($ai->ai_memory) ? $ai->ai_memory : [];
         if (! empty($memory['last_tariff_tune_at'])) {
             try {
-                if (Carbon::parse($memory['last_tariff_tune_at'])->diffInSeconds($now, false) < 240) {
+                if (Carbon::parse($memory['last_tariff_tune_at'])->diffInSeconds($now, false) < $cooldownSec) {
                     return false;
                 }
             } catch (\Throwable $e) {
@@ -2574,19 +3369,36 @@ class AiDecisionEngine
 
         $base = $persona->preferredHubTariffs();
         $slotRatio = $home->max_slots > 0 ? ($home->used_slots / $home->max_slots) : 0.0;
+        $liveRatio = (float) ($ctx->liveSlotStats($home)['ratio'] ?? 0.0);
+        $utilization = max($slotRatio, $liveRatio * 0.85);
 
-        // Demand-responsive tariff tuning: discount when slots are empty to attract partners; firm up when full!
-        $factor = $slotRatio >= 0.78 ? 1.15 : ($slotRatio <= 0.30 ? 0.88 : 1.00);
+        // Tightened smooth utilization curve (eliminates the flat 0.30..0.78 deadband!)
+        if ($utilization >= 0.65) {
+            $factor = 1.08 + min(0.16, ($utilization - 0.65) * 0.45);
+        } elseif ($utilization <= 0.42) {
+            $factor = 0.86 + ($utilization * 0.16);
+        } else {
+            // Mid-band (0.42..0.65): subtle live response around 0.94..1.06
+            $factor = 0.94 + (($utilization - 0.42) / 0.23) * 0.12;
+        }
+
+        // Terminal quality premium: upgraded pax/cargo terminals justify slightly higher service tariffs
+        $paxTermBonus = 1.0 + max(0, ((int) $home->passenger_terminal_level) - 1) * 0.05;
+        $cargoTermBonus = 1.0 + max(0, ((int) $home->cargo_terminal_level) - 1) * 0.05;
+
+        // Fuel shock relief on landing fees to keep partner traffic flowing
+        $fuelLandingAdj = (float) $ctx->match->global_fuel_index >= 1.20 ? 0.94 : 1.0;
+
         if ($persona === AiPersonaEnum::HUB_MASTER) {
             // Hub Master keeps transit & landing fees aggressively attractive to pull connecting traffic!
-            $factor = min($factor, 0.96);
+            $factor = min($factor, 0.94);
         }
 
         $g = config('game.guardrails', []);
         $targetTariffs = [
-            'landing_fee_per_ton' => max((int) ($g['landing_fee_min_per_ton'] ?? 8), min((int) ($g['landing_fee_max_per_ton'] ?? 32), (int) round($base['landing_fee_per_ton'] * $factor))),
-            'pax_terminal_fee' => max((int) ($g['pax_terminal_fee_min'] ?? 12), min((int) ($g['pax_terminal_fee_max'] ?? 65), (int) round($base['pax_terminal_fee'] * $factor))),
-            'cargo_handling_fee' => max((int) ($g['cargo_handling_fee_min'] ?? 50), min((int) ($g['cargo_handling_fee_max'] ?? 190), (int) round($base['cargo_handling_fee'] * $factor))),
+            'landing_fee_per_ton' => max((int) ($g['landing_fee_min_per_ton'] ?? 8), min((int) ($g['landing_fee_max_per_ton'] ?? 32), (int) round($base['landing_fee_per_ton'] * $factor * $fuelLandingAdj))),
+            'pax_terminal_fee' => max((int) ($g['pax_terminal_fee_min'] ?? 12), min((int) ($g['pax_terminal_fee_max'] ?? 65), (int) round($base['pax_terminal_fee'] * $factor * $paxTermBonus))),
+            'cargo_handling_fee' => max((int) ($g['cargo_handling_fee_min'] ?? 50), min((int) ($g['cargo_handling_fee_max'] ?? 190), (int) round($base['cargo_handling_fee'] * $factor * $cargoTermBonus))),
             'transit_fee_per_pax' => max((int) ($g['transit_fee_min_per_pax'] ?? 12), min((int) ($g['transit_fee_max_per_pax'] ?? 65), (int) round($base['transit_fee_per_pax'] * $factor))),
         ];
 
@@ -2595,7 +3407,7 @@ class AiDecisionEngine
             + abs($targetTariffs['cargo_handling_fee'] - (int) $home->cargo_handling_fee)
             + abs($targetTariffs['transit_fee_per_pax'] - (int) $home->default_transit_fee_per_pax);
 
-        if ($delta < 4) {
+        if ($delta < 2) {
             return false;
         }
 
@@ -2628,6 +3440,7 @@ class AiDecisionEngine
         Airline $ai,
         AiDifficultyEnum $difficulty,
         AiPersonaEnum $persona,
+        int $budget = 1,
     ): void {
         $match = $ctx->match;
         $memory = is_array($ai->ai_memory) ? $ai->ai_memory : [];
@@ -2635,12 +3448,14 @@ class AiDecisionEngine
 
         // 1. Accept pending alliance invites if no active sanction/grudge
         $pendingInvite = $ctx->pendingAllianceInviteByAirline[$ai->id] ?? null;
-        if ($pendingInvite && ! $ai->alliance_id) {
+        if ($budget > 0 && $pendingInvite && ! $ai->alliance_id) {
             $leader = $pendingInvite->alliance?->leader;
             $leaderRel = $leader ? (int) ($relations[$leader->id] ?? 0) : 0;
             if ($leader && ! $ctx->isSanctionedBetween($ai->id, $leader->id) && $leaderRel >= -25) {
                 try {
                     $this->diplomacy->acceptAllianceInvite($ai->fresh(), $pendingInvite->alliance);
+                    $ai->alliance_id = $pendingInvite->alliance_id;
+                    $ctx->allianceActiveMemberCounts[$pendingInvite->alliance_id] = ($ctx->allianceActiveMemberCounts[$pendingInvite->alliance_id] ?? 1) + 1;
                     $this->adjustRelation($ai, $leader->id, 15);
 
                     return;
@@ -2657,7 +3472,7 @@ class AiDecisionEngine
 
         // 2. If already an alliance leader with room (< alliance_max_members), keep recruiting friendly partners!
         $maxMembers = (int) config('game.diplomacy.alliance_max_members', 4);
-        if ($ai->alliance_id) {
+        if ($budget > 0 && $ai->alliance_id) {
             $alliance = $ctx->alliances->get($ai->alliance_id);
             $activeCount = $ctx->allianceActiveMemberCounts[$ai->alliance_id] ?? 1;
             if ($alliance && $alliance->leader_airline_id === $ai->id && $activeCount < $maxMembers && random_int(1, 100) <= 45) {
@@ -2687,7 +3502,8 @@ class AiDecisionEngine
 
         // 3. Hub Master / Shrewd Diplomat forms a new alliance and invites top compatible candidate
         $allianceCreationCost = (int) config('game.diplomacy.alliance_creation_cost', 2_500_000);
-        if (! $ai->alliance_id
+        if ($budget > 0
+            && ! $ai->alliance_id
             && in_array($persona, [AiPersonaEnum::HUB_MASTER, AiPersonaEnum::SHREWD_DIPLOMAT], true)
             && $ai->balanceInt > ($allianceCreationCost + 8_000_000)
             && $ctx->alliances->count() < 4
@@ -2722,18 +3538,19 @@ class AiDecisionEngine
             }
         }
 
-        // 4. Tactical sanctions retaliation & early reconciliation (Elite / Grandmaster)
-        if ($difficulty->canUseTacticalSanctions()) {
+        // 4. Tactical Sanctions — reactive retaliation, proactive rivalry/price-war sanctions (Pro/Elite/GM) & early lift
+        if ($difficulty !== AiDifficultyEnum::AMATEUR) {
             $incomingList = $ctx->sanctionsByTarget[$ai->id] ?? [];
             $incomingSanction = $incomingList[0] ?? null;
 
             if ($incomingSanction && $incomingSanction->imposer) {
                 $this->adjustRelation($ai, $incomingSanction->imposer->id, -20);
-                if (random_int(1, 100) <= 45) {
+                if (random_int(1, 100) <= ($difficulty->canUseTacticalSanctions() ? 50 : 30)) {
                     $quote = $this->diplomacy->quoteImposeSanction($ai, $incomingSanction->imposer);
                     if ($quote['can_impose'] && $ai->balanceInt > ($quote['total_cost'] + 6_000_000)) {
                         try {
-                            $this->diplomacy->imposeSanction($ai->fresh(), $incomingSanction->imposer, 'پاسخ متقابل به تحریم حریم هوایی');
+                            $sanction = $this->diplomacy->imposeSanction($ai->fresh(), $incomingSanction->imposer, 'پاسخ متقابل به تحریم حریم هوایی');
+                            $ctx->recordNewSanction($sanction);
                             $this->dialogue->maybeEmitEventChatter($match, $ai->fresh(), 'sanction_imposed', [
                                 'target_name' => $incomingSanction->imposer->name,
                             ]);
@@ -2754,6 +3571,54 @@ class AiDecisionEngine
 
             $myList = $ctx->sanctionsByImposer[$ai->id] ?? [];
             $mySanction = $myList[0] ?? null;
+
+            // Proactive Sanction against bitter rival (relation <= -35), direct price-war leader, or overflying top rival
+            // (calibrated to real Grandmaster/Pro operating cash levels: reserve $1.8M above sanction cost!)
+            $totalMatchSanctions = count($ctx->sanctionPairs);
+            $maxMatchSanctions = $difficulty->canUseTacticalSanctions() ? 4 : 2;
+            if (! $mySanction
+                && $totalMatchSanctions < $maxMatchSanctions
+                && (int) $match->game_clock_minutes >= 240
+                && (float) $ai->diplomatic_score >= 55.0
+                && $ai->balanceInt >= 4_500_000) {
+                $proactivePick = $this->pickProactiveSanctionTarget($ctx, $ai, $relations);
+                if ($proactivePick !== null) {
+                    $triggerChance = $proactivePick['is_bitter']
+                        ? ($difficulty->canUseTacticalSanctions() ? 32 : 16)
+                        : ($difficulty->canUseTacticalSanctions() ? 18 : 10);
+                    if (random_int(1, 100) <= $triggerChance) {
+                        /** @var Airline $rival */
+                        $rival = $proactivePick['target'];
+                        $quote = $this->diplomacy->quoteImposeSanction($ai, $rival);
+                        if ($quote['can_impose']
+                            && (int) $quote['active_contracts_count'] <= 2
+                            && $ai->balanceInt >= ($quote['total_cost'] + 1_800_000)) {
+                            try {
+                                $reason = $proactivePick['is_bitter']
+                                    ? 'تنش شدید دیپلماتیک و مسدودسازی حریم هوایی علیه رقیب متخاصم'
+                                    : 'پاسخ تاکتیکی به رقابت تهاجمی و مسدودسازی مسیرهای رقیب';
+                                $sanction = $this->diplomacy->imposeSanction($ai->fresh(), $rival, $reason);
+                                $ctx->recordNewSanction($sanction);
+                                $this->adjustRelation($ai, $rival->id, -15);
+                                $this->dialogue->maybeEmitEventChatter($match, $ai->fresh(), 'sanction_imposed', [
+                                    'target_name' => $rival->name,
+                                ]);
+
+                                return;
+                            } catch (\Throwable $e) {
+                                Log::warning('AI action skipped', [
+                                    'match_id' => $match->id,
+                                    'airline_id' => $ai->id,
+                                    'action' => 'proactive_sanction',
+                                    'target_id' => $rival->id,
+                                    'error' => $e->getMessage(),
+                                ]);
+                            }
+                        }
+                    }
+                }
+            }
+
             if ($mySanction && $mySanction->target && $ai->diplomatic_score < 62 && random_int(1, 100) <= 22) {
                 $lq = $this->diplomacy->quoteLiftSanction($ai, $mySanction);
                 if ($lq['can_lift'] && $lq['remaining_ratio'] <= 0.42 && $ai->balanceInt > ($lq['total_cost'] + 4_500_000)) {
@@ -2776,18 +3641,27 @@ class AiDecisionEngine
             }
         }
 
-        // 5. Net-positive Tactical Sovereign NOTAM (valid reason 'security_emergency' / 'military_exercise'!)
-        if ($difficulty !== AiDifficultyEnum::AMATEUR
-            && $ai->diplomatic_score >= 48
+        // 5. Net-positive Tactical Sovereign NOTAM (evaluates overflying rival traffic separately from own departures!)
+        $notamRollChance = match ($difficulty) {
+            AiDifficultyEnum::AMATEUR => 0,
+            AiDifficultyEnum::PROFESSIONAL => 8,
+            AiDifficultyEnum::ELITE => 12,
+            AiDifficultyEnum::GRANDMASTER => 15,
+        };
+        if ($notamRollChance > 0
+            && (int) $match->game_clock_minutes >= 300
+            && $ai->diplomatic_score >= 52
             && $ctx->activeNotamByIssuer($ai->id) === null
-            && random_int(1, 100) <= 4) {
+            && count($ctx->activeNotamsByAirportId) < 2
+            && random_int(1, 100) <= $notamRollChance) {
             $this->maybeIssueTacticalNotam($ctx, $ai);
         }
     }
 
     /**
-     * Issues a sovereign NOTAM ONLY when net disruption is strongly positive (rivals disrupted >> own flights)
-     * and uses valid reason codes (`'military_exercise'` | `'security_emergency'`).
+     * Issues a sovereign NOTAM ONLY when overflying rival traffic is significant AND own airborne inbound
+     * disruption is minimal — evaluating overflying rival flights separately from own ground departures
+     * so realistic tactical NOTAMs occur occasionally without self-harm!
      */
     private function maybeIssueTacticalNotam(MatchAiContext $ctx, Airline $ai): void
     {
@@ -2797,33 +3671,53 @@ class AiDecisionEngine
         }
 
         $iata = $home->airport->iata_code;
-        $rivalDisrupted = 0;
-        $selfDisrupted = 0;
+        $rivalOverflying = 0;
+        $rivalTouchingHub = 0;
+        $ownAirborneDisrupted = 0;
+        $ownHubDepartures = 0;
 
         foreach ($ctx->activeFlights as $fl) {
-            $touchesHub = $fl->origin_match_airport_id === $home->id || $fl->destination_match_airport_id === $home->id;
-            $intersects = false;
-            if (! $touchesHub && $fl->status->isActiveAirborne()) {
-                $pos = $this->airspace->interpolateFlightPosition($fl);
-                $intersects = $this->airspace->polylineIntersectsCountry($pos['remaining_waypoints'], $iata);
+            $isOwn = $fl->airline_id === $ai->id;
+            $isAlly = ! $isOwn && $ai->alliance_id !== null
+                && ($ctx->allAirlines->get($fl->airline_id)?->alliance_id === $ai->alliance_id);
+            if ($isAlly) {
+                continue;
             }
 
-            if ($touchesHub || $intersects) {
-                if ($fl->airline_id === $ai->id) {
-                    $selfDisrupted++;
-                } elseif (! $ai->alliance_id || ($ctx->allAirlines->get($fl->airline_id)?->alliance_id !== $ai->alliance_id)) {
-                    $rivalDisrupted++;
+            $departsHome = $fl->origin_match_airport_id === $home->id
+                && in_array($fl->status, [FlightStatusEnum::BOARDING, FlightStatusEnum::DELAYED], true);
+            $inboundHome = $fl->destination_match_airport_id === $home->id && $fl->status->isActiveAirborne();
+            $touchesHub = $fl->origin_match_airport_id === $home->id || $fl->destination_match_airport_id === $home->id;
+
+            if ($isOwn) {
+                if ($departsHome) {
+                    $ownHubDepartures++;
+                } elseif ($inboundHome) {
+                    $ownAirborneDisrupted++;
+                }
+
+                continue;
+            }
+
+            if ($touchesHub && $fl->status->isActiveAirborne()) {
+                $rivalTouchingHub++;
+            } elseif (! $touchesHub && $fl->status->isActiveAirborne()) {
+                $pos = $this->airspace->interpolateFlightPosition($fl);
+                if ($this->airspace->polylineIntersectsCountry($pos['remaining_waypoints'], $iata)) {
+                    $rivalOverflying++;
                 }
             }
         }
 
-        // Net-positive check: never shoot ourselves in the foot!
-        if ($rivalDisrupted < 2 || $rivalDisrupted < ($selfDisrupted * 2 + 1)) {
+        // Net-positive overflight gate: require >= 2 overflying rival airborne flights, minimal own inbound
+        // airborne disruption (<= 2 and strictly less than rival overflights), and avoid stalling a huge departure wave!
+        $rivalTotal = $rivalOverflying + $rivalTouchingHub;
+        if ($rivalOverflying < 2 || $ownAirborneDisrupted > 2 || $ownHubDepartures >= 3 || $rivalTotal < ($ownAirborneDisrupted + 2)) {
             return;
         }
 
         $quote = $this->notams->quoteIssueNotam($ai, 15);
-        if (! $quote['can_issue'] || $ai->balanceInt < ($quote['total_cost'] + 6_000_000)) {
+        if (! $quote['can_issue'] || $ai->balanceInt < ($quote['total_cost'] + 1_500_000)) {
             return;
         }
 
@@ -2904,14 +3798,13 @@ class AiDecisionEngine
     // Economics, Geometry, Relations & Cross-Worker Signature Adapters
     // -------------------------------------------------------------------------
 
+    /**
+     * Validates real physical runway length in meters (with elevation density altitude + METAR surface factor)
+     * — legacy `min_runway_level` check removed so long-range aircraft operate cleanly from 3,700m+ L1 hubs (SYD/GRU).
+     */
     private function aircraftFitsRunways(MatchAiContext $ctx, Airplane $plane, ?MatchAirport $orig, ?MatchAirport $dest): bool
     {
         if (! $orig?->airport || ! $dest?->airport) {
-            return false;
-        }
-
-        if ((int) $plane->min_runway_level > $orig->maxSupportedRunwayLevel()
-            || (int) $plane->min_runway_level > $dest->maxSupportedRunwayLevel()) {
             return false;
         }
 
@@ -2929,6 +3822,509 @@ class AiDecisionEngine
             && $plane->requiredLandingRunwayM($origElev, $origSurf) <= $origLen
             && $plane->requiredTakeoffRunwayM($destElev, $destSurf) <= $destLen
             && $plane->requiredLandingRunwayM($destElev, $destSurf) <= $destLen;
+    }
+
+    /**
+     * Mirrors ContractNegotiationService::assertAirportHasModeSlots() strictly in O(1).
+     */
+    private function airportHasModeSlots(MatchAirport $airport, bool $paxRights, bool $cargoRights): bool
+    {
+        if ($paxRights && $airport->availablePaxSlots() < 1) {
+            return false;
+        }
+        if ($cargoRights && $airport->availableCargoSlots() < 1) {
+            return false;
+        }
+        $needed = ($paxRights ? 1 : 0) + ($cargoRights ? 1 : 0);
+
+        return $airport->availableSlots() >= $needed;
+    }
+
+    /**
+     * Minimum great-circle distance (km) from `$home` to any other world hub in this match.
+     */
+    private function minHubDistanceFrom(MatchAiContext $ctx, MatchAirport $home): int
+    {
+        if (! $home->airport) {
+            return 1000;
+        }
+
+        $minDist = PHP_INT_MAX;
+        foreach ($ctx->matchAirports as $ma) {
+            if ($ma->id === $home->id || ! $ma->airport) {
+                continue;
+            }
+            $d = $this->geo->distanceKm($home->airport, $ma->airport);
+            if ($d < $minDist) {
+                $minDist = $d;
+            }
+        }
+
+        return $minDist === PHP_INT_MAX ? 1000 : $minDist;
+    }
+
+    /**
+     * Returns true iff `$plane` can physically reach & operate to at least one other world hub from `$home`
+     * (checking distance <= range_km, physical runway meters at both ends, and ICAO fuel tank feasibility).
+     */
+    private function canAircraftReachAnyHub(MatchAiContext $ctx, Airplane $plane, MatchAirport $home): bool
+    {
+        if (! $home->airport) {
+            return false;
+        }
+
+        foreach ($ctx->matchAirports as $ma) {
+            if ($ma->id === $home->id || ! $ma->airport) {
+                continue;
+            }
+            $dist = $this->geo->distanceKm($home->airport, $ma->airport);
+            if ($dist > (int) $plane->range_km) {
+                continue;
+            }
+            if (! $this->aircraftFitsRunways($ctx, $plane, $home, $ma)) {
+                continue;
+            }
+            $icaoFuel = $this->geo->estimateIcaoFuelRequirementKg($plane, (float) $dist);
+            if ($icaoFuel['total_required_kg'] <= (int) $plane->max_fuel_kg) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Finds the best affordable catalog aircraft (buyable or Pro+ leasable) that can reach at least one world hub
+     * from `$home` in `$desiredMode`, breaking SYD/GRU & CARGO_BARON starter contract-proposal deadlocks.
+     */
+    private function findAffordableCatalogSample(
+        MatchAiContext $ctx,
+        Airline $ai,
+        MatchAirport $home,
+        AiDifficultyEnum $difficulty,
+        AiPersonaEnum $persona,
+        FlightModeEnum $desiredMode,
+        int $minDistToAnyHub,
+    ): ?Airplane {
+        $categories = $desiredMode === FlightModeEnum::CARGO
+            ? ['cargo']
+            : $persona->preferredCategories();
+        if ($desiredMode !== FlightModeEnum::CARGO && $minDistToAnyHub > 6500 && ! in_array('widebody', $categories, true)) {
+            $categories[] = 'widebody';
+        }
+
+        $cash = $ai->balanceInt;
+        $allowLease = $difficulty !== AiDifficultyEnum::AMATEUR;
+        $best = null;
+        $bestRange = 0;
+
+        foreach (MatchAiContext::airplaneCatalog() as $ap) {
+            if (! in_array($ap->category->value, $categories, true)) {
+                continue;
+            }
+            if ($desiredMode === FlightModeEnum::CARGO && ! $ap->isCargoOnly()) {
+                continue;
+            }
+            if ((int) $ap->range_km < $minDistToAnyHub || (int) $ap->speed_kmh < 450) {
+                continue;
+            }
+
+            $canBuy = (int) $ap->purchase_price <= max(0, $cash - 2_000_000);
+            $canLease = $allowLease && ! $ap->is_used_market_only
+                && $this->fleet->calculateLeaseTerms((int) $ap->purchase_price)['deposit_amount'] <= max(0, $cash - 2_000_000);
+            if (! $canBuy && ! $canLease) {
+                continue;
+            }
+
+            if (! $this->canAircraftReachAnyHub($ctx, $ap, $home)) {
+                continue;
+            }
+
+            if ((int) $ap->range_km > $bestRange) {
+                $bestRange = (int) $ap->range_km;
+                $best = $ap;
+            }
+        }
+
+        return $best;
+    }
+
+    /**
+     * Fast, 0-SQL-query projected route economics for a catalog Airplane candidate on a real target hub
+     * (using exact FinanceLedgerService::calculateFlightCostBreakdown, ICAO fuel & Payload-Range physics).
+     *
+     * @param  array<int, array<string, mixed>>  $activeTargets
+     * @param  array<int, array<string, mixed>>  $reachableHubs
+     * @return array{feasible: bool, matches_contract: bool, est_net_profit: int, net_per_hour: float, duration_hours: float, distance_km: int}
+     */
+    private function evaluateCatalogCandidateEconomics(
+        MatchAiContext $ctx,
+        Airline $ai,
+        Airplane $ap,
+        CabinLayoutEnum $layout,
+        MatchAirport $home,
+        array $activeTargets,
+        array $reachableHubs,
+        AiPersonaEnum $persona,
+        AiDifficultyEnum $difficulty,
+    ): array {
+        $homeElevFt = (int) ($home->airport?->elevation_ft ?? 0);
+        $homeRunwayM = $home->runwayLengthM();
+        if ($ap->requiredTakeoffRunwayM($homeElevFt) > $homeRunwayM
+            || $ap->requiredLandingRunwayM($homeElevFt) > $homeRunwayM) {
+            return ['feasible' => false, 'matches_contract' => false, 'est_net_profit' => -1, 'net_per_hour' => -INF, 'duration_hours' => 1.0, 'distance_km' => 0];
+        }
+
+        // Pick best realistic target hub (prefer active contracts first, else highest-demand reachable hub in sweet-spot distance)
+        $targetEntry = null;
+        $matchesContract = false;
+        $bestTargetWeight = -INF;
+        $pools = ! empty($activeTargets) ? [$activeTargets, $reachableHubs] : [$reachableHubs];
+        $rangeKm = (int) $ap->range_km;
+
+        foreach ($pools as $poolIdx => $pool) {
+            foreach ($pool as $h) {
+                $dist = (int) $h['dist'];
+                if ($dist < 400 || $dist > $rangeKm) {
+                    continue;
+                }
+                if ($ap->requiredTakeoffRunwayM((int) $h['elev_ft']) > (int) $h['runway_m']
+                    || $ap->requiredLandingRunwayM((int) $h['elev_ft']) > (int) $h['runway_m']) {
+                    continue;
+                }
+                $icaoFuel = $this->geo->estimateIcaoFuelRequirementKg($ap, (float) $dist);
+                if ($icaoFuel['total_required_kg'] > (int) $ap->max_fuel_kg) {
+                    continue;
+                }
+                $idealRatio = $rangeKm > 0 ? ($dist / $rangeKm) : 0.5;
+                $sweetSpot = ($idealRatio >= 0.25 && $idealRatio <= 0.85) ? 1.25 : 0.90;
+                $w = ((float) ($h['demand'] ?? 1.0)) * $sweetSpot * min(2.0, $dist / 1800.0);
+                if ($w > $bestTargetWeight) {
+                    $bestTargetWeight = $w;
+                    $targetEntry = $h;
+                    $matchesContract = (! empty($activeTargets) && $poolIdx === 0);
+                }
+            }
+            if ($targetEntry !== null && $poolIdx === 0) {
+                break;
+            }
+        }
+
+        if (! $targetEntry) {
+            return ['feasible' => false, 'matches_contract' => false, 'est_net_profit' => -1, 'net_per_hour' => -INF, 'duration_hours' => 1.0, 'distance_km' => 0];
+        }
+
+        /** @var MatchAirport $target */
+        $target = $targetEntry['airport'];
+        $dist = (int) $targetEntry['dist'];
+        $fuelReq = $this->geo->estimateIcaoFuelRequirementKg($ap, (float) $dist);
+        $tripFuelKg = (int) $fuelReq['trip_kg'];
+        $loadedFuelKg = (int) $fuelReq['total_required_kg'];
+        $payloadCapKg = max(0, $ap->maxPayloadAtFuelKg($loadedFuelKg));
+
+        $seats = $this->computeCabinSeatsForCatalog($ap, $layout);
+        $isCargo = $ap->isCargoOnly() || $layout === CabinLayoutEnum::CARGO_ONLY;
+        $mode = $isCargo ? FlightModeEnum::CARGO : FlightModeEnum::PASSENGER;
+        $tier = $layout->subMode();
+        $cargoCapKg = $isCargo ? $ap->effectiveCargoKg() : 0;
+
+        $virtualAc = new AirlineAirplane([
+            'game_match_id' => $ctx->match->id,
+            'owner_airline_id' => $ai->id,
+            'operator_airline_id' => $ai->id,
+            'airplane_id' => $ap->id,
+            'cabin_layout' => $layout,
+            'flight_mode' => $mode,
+            'service_tier' => $tier,
+            'eco_seats' => $seats['eco'],
+            'biz_seats' => $seats['biz'],
+            'vip_seats' => $seats['vip'],
+            'cargo_capacity_kg' => $cargoCapKg,
+            'condition' => $ap->is_used_market_only ? 82.0 : 100.0,
+            'total_flight_hours' => $ap->is_used_market_only ? 3200.0 : 0.0,
+            'purchase_value' => (int) $ap->purchase_price,
+        ]);
+        $virtualAc->setRelation('airplane', $ap);
+        $virtualAc->setRelation('activeLease', null);
+
+        $ref = $this->geo->referencePrices($dist);
+        $mult = $persona->basePricingMultipliers();
+        $fuelIdx = (float) $ctx->match->global_fuel_index;
+        $fuelPass = $fuelIdx > 1.15 ? min(1.12, 1.0 + (($fuelIdx - 1.0) * 0.25)) : 1.0;
+
+        // Conservative 76% projected load factor so marginal vintage props are strictly rejected
+        $lf = 0.76;
+        $estEco = 0;
+        $estBiz = 0;
+        $estVip = 0;
+        $estGenKg = 0;
+        $estExpKg = 0;
+        $estGross = 0;
+
+        if ($isCargo) {
+            $effCap = min($cargoCapKg, $payloadCapKg);
+            $estExpKg = (int) round($effCap * 0.24 * $lf);
+            $estGenKg = (int) round(max(0, $effCap - $estExpKg) * $lf);
+            $genRate = $ref['general_cargo'] * $mult['gen_cargo'] * $fuelPass;
+            $expRate = $ref['express_cargo'] * $mult['exp_cargo'] * $fuelPass;
+            $estGross = (int) round(($estGenKg * $genRate) + ($estExpKg * $expRate));
+        } else {
+            $maxPaxPayload = (int) floor($payloadCapKg / 95);
+            $rem = $maxPaxPayload;
+            if ($seats['vip'] > 0 && $rem > 0) {
+                $estVip = min($seats['vip'], $rem, (int) round($seats['vip'] * 0.65));
+                $rem -= $estVip;
+            }
+            if ($seats['biz'] > 0 && $rem > 0) {
+                $estBiz = min($seats['biz'], $rem, (int) round($seats['biz'] * 0.72));
+                $rem -= $estBiz;
+            }
+            if ($seats['eco'] > 0 && $rem > 0) {
+                $estEco = min($seats['eco'], $rem, (int) round($seats['eco'] * $lf));
+            }
+            $ecoP = $ref['economy'] * $mult['eco'] * $fuelPass;
+            $bizP = $ref['business'] * $mult['biz'] * $fuelPass;
+            $vipP = $ref['vip'] * $mult['vip'] * $fuelPass;
+            $estGross = (int) round(($estEco * $ecoP) + ($estBiz * $bizP) + ($estVip * $vipP));
+        }
+
+        $durationMins = $this->geo->durationGameMinutes($dist, $ap);
+        $durationHrs = max(0.5, $durationMins / 60.0);
+        $turnaroundHrs = max(0.35, ((int) ($ap->turnaround_minutes ?: 45)) / 60.0);
+
+        $virtualFlight = new Flight([
+            'game_match_id' => $ctx->match->id,
+            'airline_id' => $ai->id,
+            'origin_match_airport_id' => $home->id,
+            'destination_match_airport_id' => $target->id,
+            'flight_type' => $isCargo
+                ? FlightTypeEnum::SCHEDULED_CARGO
+                : ($tier === FlightSubModeEnum::VIP ? FlightTypeEnum::SCHEDULED_VIP : FlightTypeEnum::SCHEDULED_PASSENGER),
+            'flight_mode' => $mode,
+            'service_tier' => $tier,
+            'booked_eco' => $estEco,
+            'booked_biz' => $estBiz,
+            'booked_vip' => $estVip,
+            'booked_general_cargo_kg' => $estGenKg,
+            'booked_express_cargo_kg' => $estExpKg,
+        ]);
+        $virtualFlight->setRelation('airline', $ai);
+        $virtualFlight->setRelation('airlineAirplane', $virtualAc);
+
+        $costs = $this->finance->calculateFlightCostBreakdown(
+            flight: $virtualFlight,
+            airplane: $ap,
+            origin: $home,
+            destination: $target,
+            contract: null,
+            durationHours: $durationHrs,
+            distanceKm: (float) $dist,
+            fuelBurnKg: $tripFuelKg,
+            fuelIndex: $fuelIdx,
+        );
+
+        $estNet = $estGross - (int) $costs['operator_total_cost'];
+        $netPerHr = $estNet / ($durationHrs + $turnaroundHrs);
+
+        return [
+            'feasible' => true,
+            'matches_contract' => $matchesContract,
+            'est_net_profit' => $estNet,
+            'net_per_hour' => $netPerHr,
+            'duration_hours' => $durationHrs,
+            'distance_km' => $dist,
+        ];
+    }
+
+    /**
+     * Pure-PHP seat footprint computation matching MatchLifecycleService::computeCabinSeats() with 0 SQL queries.
+     *
+     * @return array{eco: int, biz: int, vip: int}
+     */
+    private function computeCabinSeatsForCatalog(Airplane $airplane, CabinLayoutEnum $layout): array
+    {
+        if ($airplane->isCargoOnly() || $layout === CabinLayoutEnum::CARGO_ONLY) {
+            return ['eco' => 0, 'biz' => 0, 'vip' => 0];
+        }
+
+        $baseSeats = max(1, (int) $airplane->base_seats);
+        $maxExit = (int) $airplane->max_exit_seats > 0 ? (int) $airplane->max_exit_seats : $baseSeats;
+
+        if ($airplane->isPrivateJet() || $layout === CabinLayoutEnum::VIP_PRIVATE) {
+            return ['eco' => 0, 'biz' => 0, 'vip' => min($baseSeats, $maxExit)];
+        }
+
+        $cfg = config("game.cabin_layouts.{$layout->value}", config('game.cabin_layouts.balanced'));
+        $fp = $cfg['seat_footprint'] ?? ['eco' => 1.0, 'biz' => 2.2, 'vip' => 4.0];
+        $fpEco = max(0.5, (float) ($fp['eco'] ?? 1.0));
+        $fpBiz = max(1.0, (float) ($fp['biz'] ?? 2.2));
+        $fpVip = max(1.5, (float) ($fp['vip'] ?? 4.0));
+
+        if (! empty($cfg['use_max_exit_seats']) || $layout === CabinLayoutEnum::LCC) {
+            return ['eco' => $maxExit, 'biz' => 0, 'vip' => 0];
+        }
+
+        $areaBudget = max((float) $baseSeats, round($maxExit * 0.95, 2));
+        if ($layout === CabinLayoutEnum::ALL_VIP) {
+            $targetVip = (int) round($baseSeats * (float) ($cfg['vip_ratio'] ?? 0.28));
+            $maxByArea = max(1, (int) floor($areaBudget / $fpVip));
+
+            return ['eco' => 0, 'biz' => 0, 'vip' => min($maxExit, max(1, min($targetVip, $maxByArea)))];
+        }
+
+        $eco = (int) round($baseSeats * (float) ($cfg['eco_ratio'] ?? 0.68));
+        $biz = (int) round($baseSeats * (float) ($cfg['biz_ratio'] ?? 0.14));
+        $vip = (int) round($baseSeats * (float) ($cfg['vip_ratio'] ?? 0.02));
+        $usedArea = ($eco * $fpEco) + ($biz * $fpBiz) + ($vip * $fpVip);
+
+        if ($usedArea > $areaBudget && $usedArea > 0.0) {
+            $scale = $areaBudget / $usedArea;
+            $eco = (int) floor($eco * $scale);
+            $biz = (int) floor($biz * $scale);
+            $vip = (int) floor($vip * $scale);
+        }
+
+        return ['eco' => max(0, $eco), 'biz' => max(0, $biz), 'vip' => max(0, $vip)];
+    }
+
+    /**
+     * Estimates an airline's realized hourly operating profit (USD / game-hour) from recent settled schedule flights
+     * in O(1) via MatchAiContext for DSCR lease gating.
+     */
+    private function estimateAirlineHourlyOperatingProfit(MatchAiContext $ctx, Airline $ai): float
+    {
+        $totalHourlyProfit = 0.0;
+
+        foreach ($ctx->schedulesFor($ai->id) as $sc) {
+            $recent = $ctx->recentFlightsBySchedule[$sc->id] ?? [];
+            if (empty($recent)) {
+                continue;
+            }
+            $sumNet = 0.0;
+            $sumCycleHrs = 0.0;
+            foreach ($recent as $fl) {
+                $sumNet += (float) $fl->net_profit;
+                $sumCycleHrs += max(0.75, ((float) ($fl->duration_game_minutes ?: 120)) / 60.0) + 0.75;
+            }
+            if ($sumCycleHrs > 0.0) {
+                $totalHourlyProfit += ($sumNet / $sumCycleHrs);
+            }
+        }
+
+        return $totalHourlyProfit;
+    }
+
+    private function remainingMatchGameHours(GameMatch $match): float
+    {
+        if (! $match->ends_at) {
+            return 999.0;
+        }
+        $remRealSec = $match->remainingRealSeconds();
+        if ($remRealSec <= 0) {
+            return 0.0;
+        }
+        $scale = max(1.0, (float) $match->effectiveTimeScale());
+
+        return ($remRealSec * $scale) / 3600.0;
+    }
+
+    private function hasReachableP2fCandidate(MatchAiContext $ctx, Airline $ai, MatchAirport $home): bool
+    {
+        foreach ($ctx->ownedFleetFor($ai->id) as $ac) {
+            if ($ac->operator_airline_id === $ai->id
+                && $ac->status === AirlineAirplaneStatusEnum::IDLE
+                && $ac->effectiveFlightMode() === FlightModeEnum::PASSENGER
+                && $ac->current_match_airport_id === $home->id
+                && $ac->airplane?->isP2fConvertible()
+                && $this->canAircraftReachAnyHub($ctx, $ac->airplane, $home)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Picks the strongest rival target for a proactive tactical sanction:
+     * 1. Bitter rival (`relation <= -35`),
+     * 2. Direct price-war competitor on shared corridors (negative relation <= -12 or top-5 leader ahead of us), OR
+     * 3. Top-3 leaderboard rival whose airborne flights currently overfly our sovereign airspace (zero contract loss!).
+     *
+     * @param  array<int|string, int>  $relations
+     * @return array{target: Airline, is_bitter: bool}|null
+     */
+    private function pickProactiveSanctionTarget(MatchAiContext $ctx, Airline $ai, array $relations): ?array
+    {
+        $corridorRivalHits = [];
+        foreach ($ctx->schedulesFor($ai->id) as $sc) {
+            foreach ($ctx->corridorSchedules($sc->outbound_origin_id, $sc->outbound_destination_id) as $otherSc) {
+                if ($otherSc->airline_id !== $ai->id && $otherSc->isCargo() === $sc->isCargo()) {
+                    $corridorRivalHits[$otherSc->airline_id] = ($corridorRivalHits[$otherSc->airline_id] ?? 0) + 1;
+                }
+            }
+        }
+
+        // Count airborne rival flights currently crossing our country airspace (ideal high-impact sanction targets!)
+        $overflyingRivalHits = [];
+        $home = $ctx->homeAirportByAirlineId[$ai->id] ?? null;
+        $homeIata = $home?->airport?->iata_code;
+        if ($home && $homeIata) {
+            foreach ($ctx->activeFlights as $fl) {
+                if ($fl->airline_id === $ai->id || ! $fl->status->isActiveAirborne()) {
+                    continue;
+                }
+                if ($fl->origin_match_airport_id === $home->id || $fl->destination_match_airport_id === $home->id) {
+                    continue;
+                }
+                $pos = $this->airspace->interpolateFlightPosition($fl);
+                if ($this->airspace->polylineIntersectsCountry($pos['remaining_waypoints'], $homeIata)) {
+                    $overflyingRivalHits[$fl->airline_id] = ($overflyingRivalHits[$fl->airline_id] ?? 0) + 1;
+                }
+            }
+        }
+
+        $best = null;
+        $bestScore = -INF;
+        $bestBitter = false;
+
+        foreach ($ctx->allAirlines as $cand) {
+            if ($cand->id === $ai->id) {
+                continue;
+            }
+            if ($ai->alliance_id !== null && $cand->alliance_id === $ai->alliance_id) {
+                continue;
+            }
+            if ($ctx->isSanctionedBetween($ai->id, $cand->id)) {
+                continue;
+            }
+
+            $rel = (int) ($relations[$cand->id] ?? 0);
+            $sharedRoutes = (int) ($corridorRivalHits[$cand->id] ?? 0);
+            $overflights = (int) ($overflyingRivalHits[$cand->id] ?? 0);
+            $candRank = (int) ($cand->rank_cached ?: 99);
+            $isAhead = (int) $cand->net_worth_cached > (int) $ai->net_worth_cached;
+
+            $isBitter = $rel <= -35;
+            $isPriceWarLeader = $sharedRoutes >= 1 && ($rel <= -12 || ($candRank <= 5 && $isAhead));
+            $isOverflyingLeader = $overflights >= 1 && $candRank <= 4 && $isAhead && $rel <= 0;
+
+            if (! $isBitter && ! $isPriceWarLeader && ! $isOverflyingLeader) {
+                continue;
+            }
+
+            $score = ($isBitter ? 60.0 : 0.0)
+                + (-$rel)
+                + ($sharedRoutes * 18.0)
+                + ($overflights * 24.0)
+                + ($candRank <= 3 ? 20.0 : 0.0);
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $best = $cand;
+                $bestBitter = $isBitter;
+            }
+        }
+
+        return $best ? ['target' => $best, 'is_bitter' => $bestBitter] : null;
     }
 
     /** @param array<string, mixed>|null $metar */

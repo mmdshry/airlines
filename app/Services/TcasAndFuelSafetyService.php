@@ -263,14 +263,9 @@ class TcasAndFuelSafetyService
     {
         $airborne = $match->flights()
             ->with([
-                'airline',
                 'airlineAirplane.airplane',
                 'originAirport.airport',
                 'destinationAirport.airport',
-                'divertedToMatchAirport.airport',
-                'divertedToDiversionAirport',
-                'schedule',
-                'freightOrder',
             ])
             ->whereIn('status', [
                 FlightStatusEnum::FLYING,
@@ -324,7 +319,7 @@ class TcasAndFuelSafetyService
     public function processTcasAndCollisions(GameMatch $match, float $deltaGameMinutes = 1.0): void
     {
         $airborne = $match->flights()
-            ->with(['airline', 'airlineAirplane.airplane', 'originAirport.airport', 'destinationAirport.airport', 'schedule', 'freightOrder'])
+            ->with(['airlineAirplane.airplane'])
             ->whereIn('status', [
                 FlightStatusEnum::FLYING,
                 FlightStatusEnum::HOLDING,
@@ -453,19 +448,9 @@ class TcasAndFuelSafetyService
         $count = count($entries);
         $crashedIds = [];
 
-        // Check overloaded Runway L1 hubs for terminal congestion risk
-        $overloadedL1Hubs = $match->matchAirports()
-            ->with('airport')
-            ->where('runway_level', 1)
-            ->get()
-            ->filter(function ($ma) use ($match): bool {
-                $busy = $match->flights()
-                    ->where(fn ($q) => $q->where('destination_match_airport_id', $ma->id)->orWhere('origin_match_airport_id', $ma->id))
-                    ->whereIn('status', [FlightStatusEnum::FLYING, FlightStatusEnum::HOLDING, FlightStatusEnum::RETURNING])
-                    ->count();
-
-                return $busy >= ($ma->max_slots + 3);
-            });
+        // Lazily compute overloaded Runway L1 hubs ONLY if a flight pair enters the strict collision envelope
+        // (eliminates up to 20 COUNT(*) queries per tick on normal conflict-free ticks!)
+        $overloadedL1Hubs = null;
 
         for ($i = 0; $i < $count; $i++) {
             $a = $entries[$i];
@@ -492,12 +477,31 @@ class TcasAndFuelSafetyService
 
                 $avionicsFault = $a['avionics_failed'] || $b['avionics_failed'];
                 $nearOverloadedL1 = false;
-                if (! $avionicsFault && $overloadedL1Hubs->isNotEmpty()) {
-                    foreach ($overloadedL1Hubs as $hub) {
-                        $dHubNm = $this->airspace->geodesicDistanceKm($a['lat'], $a['lng'], (float) $hub->airport->latitude, (float) $hub->airport->longitude) * self::KM_TO_NM;
-                        if ($dHubNm <= 15.0) {
-                            $nearOverloadedL1 = true;
-                            break;
+                if ($horizNm <= $colHorizNm && $vertFt <= $colVertFt && ! $avionicsFault) {
+                    if ($overloadedL1Hubs === null) {
+                        $busyByHub = [];
+                        foreach ($airborne as $af) {
+                            if (in_array($af->status, [FlightStatusEnum::FLYING, FlightStatusEnum::HOLDING, FlightStatusEnum::RETURNING], true)) {
+                                $busyByHub[(int) $af->origin_match_airport_id] = ($busyByHub[(int) $af->origin_match_airport_id] ?? 0) + 1;
+                                if ((int) $af->destination_match_airport_id !== (int) $af->origin_match_airport_id) {
+                                    $busyByHub[(int) $af->destination_match_airport_id] = ($busyByHub[(int) $af->destination_match_airport_id] ?? 0) + 1;
+                                }
+                            }
+                        }
+                        $overloadedL1Hubs = $match->matchAirports()
+                            ->with('airport')
+                            ->where('runway_level', 1)
+                            ->get()
+                            ->filter(fn ($ma) => ($busyByHub[(int) $ma->id] ?? 0) >= ($ma->max_slots + 3));
+                    }
+
+                    if ($overloadedL1Hubs->isNotEmpty()) {
+                        foreach ($overloadedL1Hubs as $hub) {
+                            $dHubNm = $this->airspace->geodesicDistanceKm($a['lat'], $a['lng'], (float) $hub->airport->latitude, (float) $hub->airport->longitude) * self::KM_TO_NM;
+                            if ($dHubNm <= 15.0) {
+                                $nearOverloadedL1 = true;
+                                break;
+                            }
                         }
                     }
                 }
@@ -715,9 +719,7 @@ class TcasAndFuelSafetyService
     private function evaluateLiveState(Flight $flight, ?Carbon $at = null): array
     {
         try {
-            if (method_exists($this->evaluator, 'evaluate')) {
-                return $this->evaluator->evaluate($flight, $at);
-            }
+            return GameTickEngine::evaluateFlightCached($flight, $at);
         } catch (\Throwable) {
         }
 

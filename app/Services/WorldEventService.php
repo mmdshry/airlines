@@ -248,23 +248,66 @@ class WorldEventService
             array_fill(0, $needVip, 'vip')
         );
 
+        $maxCargoCharterKm = 8_800;
+        $cargoActiveCorridors = array_values(array_filter(
+            $activeCorridors,
+            function (array $pair) use ($airports, $maxCargoCharterKm): bool {
+                $a = $airports->get($pair[0]);
+                $b = $airports->get($pair[1]);
+
+                return $a && $b && $this->geo->distanceKm($a->airport, $b->airport) <= $maxCargoCharterKm;
+            }
+        ));
+
         foreach ($queue as $kind) {
-            $useActiveCorridor = ! empty($activeCorridors) && random_int(1, 100) <= 60;
-            if ($useActiveCorridor) {
-                [$origId, $destId] = $activeCorridors[array_rand($activeCorridors)];
-                $orig = $airports->get($origId);
-                $dest = $airports->get($destId);
+            $orig = null;
+            $dest = null;
+            $dist = 0;
+
+            if ($kind === 'cargo') {
+                $useActiveCorridor = ! empty($cargoActiveCorridors) && random_int(1, 100) <= 60;
+                if ($useActiveCorridor) {
+                    [$origId, $destId] = $cargoActiveCorridors[array_rand($cargoActiveCorridors)];
+                    $orig = $airports->get($origId);
+                    $dest = $airports->get($destId);
+                    if ($orig && $dest) {
+                        $dist = $this->geo->distanceKm($orig->airport, $dest->airport);
+                    }
+                }
+
+                if (! $orig || ! $dest || $orig->id === $dest->id || $dist > $maxCargoCharterKm) {
+                    $orig = null;
+                    $dest = null;
+                    for ($attempt = 0; $attempt < 16; $attempt++) {
+                        $pair = $airportValues->random(2)->values();
+                        $candDist = $this->geo->distanceKm($pair[0]->airport, $pair[1]->airport);
+                        if ($candDist <= $maxCargoCharterKm) {
+                            $orig = $pair[0];
+                            $dest = $pair[1];
+                            $dist = $candDist;
+                            break;
+                        }
+                    }
+                }
             } else {
-                $pair = $airportValues->random(2)->values();
-                $orig = $pair[0];
-                $dest = $pair[1];
+                $useActiveCorridor = ! empty($activeCorridors) && random_int(1, 100) <= 60;
+                if ($useActiveCorridor) {
+                    [$origId, $destId] = $activeCorridors[array_rand($activeCorridors)];
+                    $orig = $airports->get($origId);
+                    $dest = $airports->get($destId);
+                } else {
+                    $pair = $airportValues->random(2)->values();
+                    $orig = $pair[0];
+                    $dest = $pair[1];
+                }
+                if ($orig && $dest && $orig->id !== $dest->id) {
+                    $dist = $this->geo->distanceKm($orig->airport, $dest->airport);
+                }
             }
 
             if (! $orig || ! $dest || $orig->id === $dest->id) {
                 continue;
             }
-
-            $dist = $this->geo->distanceKm($orig->airport, $dest->airport);
 
             if ($kind === 'vip') {
                 $type = FreightOrderTypeEnum::VIP_CHARTER;
@@ -281,13 +324,14 @@ class WorldEventService
                 $ttlRealMins = max(12, (int) round(random_int(22, 34) * (60.0 / max(10.0, $timeScale))));
             } else {
                 $isExpress = random_int(1, 100) <= 50;
+                $isLightTier = random_int(1, 100) <= 45;
                 $flightMode = FlightModeEnum::CARGO;
                 $serviceTier = FlightSubModeEnum::CARGO;
                 $vipPax = 0;
 
                 if ($isExpress) {
                     $type = FreightOrderTypeEnum::EXPRESS_CARGO;
-                    $weightKg = random_int(15, 65) * 1000;
+                    $weightKg = ($isLightTier ? random_int(12, 26) : random_int(28, 65)) * 1000;
                     $title = $expressTitles[array_rand($expressTitles)];
                     // Real express/cold-chain airfreight charter rate (~$1.50 + $0.00072/km per kg -> ~$5.46/kg at 5500km)
                     $ratePerKg = 1.50 + (0.00072 * $dist);
@@ -295,7 +339,7 @@ class WorldEventService
                     $ttlRealMins = max(12, (int) round(random_int(22, 34) * (60.0 / max(10.0, $timeScale))));
                 } else {
                     $type = FreightOrderTypeEnum::BULK_CARGO;
-                    $weightKg = random_int(25, 95) * 1000;
+                    $weightKg = ($isLightTier ? random_int(14, 28) : random_int(30, 95)) * 1000;
                     $title = $bulkTitles[array_rand($bulkTitles)];
                     // Real bulk freighter charter rate (~$0.72 + $0.00034/km per kg -> ~$2.59/kg at 5500km)
                     $ratePerKg = 0.72 + (0.00034 * $dist);

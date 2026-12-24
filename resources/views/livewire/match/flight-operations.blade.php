@@ -4,7 +4,10 @@
         <div class="bg-error/10 rounded-2xl border-2 border-error/60 p-4 sm:p-5 shadow-md space-y-3 text-xs">
             <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div class="flex items-center gap-2">
-                    <span class="badge badge-error font-black animate-pulse">🆘 فرود اضطراری (DIVERTED GROUNDED)</span>
+                    <span class="badge badge-error font-black animate-pulse gap-1">
+                        <x-icon name="shield-alert" class="w-3.5 h-3.5 shrink-0" />
+                        <span>فرود اضطراری (DIVERTED GROUNDED)</span>
+                    </span>
                     <h2 class="font-black text-sm text-red-800 dark:text-rose-200">هواپیماهای زمین‌گیر در فرودگاه جایگزین — نیاز به اعزام پرواز بازگشت (Ferry)</h2>
                 </div>
                 <span class="text-[11px] text-base-content/75">قانون عدم تله‌پورت: هواپیما تا پرواز فیزیکی بازگشت به شبکه در همان فرودگاه می‌ماند.</span>
@@ -29,7 +32,8 @@
                         </div>
                         <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
                             @if($permittedHubs->count() > 1)
-                                <select wire:model="diversionTargetHubByAircraft.{{ $dg->id }}" class="select select-bordered select-xs bg-base-100 min-h-[36px]">
+                                <label for="diversion_hub_{{ $dg->id }}" class="sr-only">انتخاب هاب مقصد بازگشت {{ $dg->callsign }}</label>
+                                <select id="diversion_hub_{{ $dg->id }}" name="diversion_target_hub_{{ $dg->id }}" wire:model="diversionTargetHubByAircraft.{{ $dg->id }}" class="select select-bordered select-xs bg-base-100 min-h-[38px]">
                                     <option value="">هاب اصلی ({{ $airline->homeAirport?->airport?->iata_code }})</option>
                                     @foreach($permittedHubs as $ph)
                                         <option value="{{ $ph->id }}">{{ $ph->airport->iata_code }} — {{ $ph->airport->city_fa }}</option>
@@ -66,8 +70,17 @@
                 </div>
 
                 @if($selectedMode)
-                    <span class="badge badge-md font-black py-3 px-3 {{ $selectedMode === 'cargo' ? 'badge-warning text-slate-950' : ($selectedTier === 'vip' ? 'badge-secondary' : 'badge-info') }}">
-                        {{ $selectedMode === 'cargo' ? '📦 حالت قفل‌شده: باری خالص (CARGO)' : ($selectedTier === 'vip' ? '👑 حالت قفل‌شده: VIP اختصاصی' : '✈ حالت قفل‌شده: مسافری عادی') }}
+                    <span class="badge badge-md font-black py-2.5 px-3 gap-1.5 {{ $selectedMode === 'cargo' ? 'badge-warning text-slate-950' : ($selectedTier === 'vip' ? 'badge-secondary' : 'badge-info') }}">
+                        @if($selectedMode === 'cargo')
+                            <x-icon name="box" class="w-4 h-4 shrink-0" />
+                            <span>حالت قفل‌شده: باری خالص (CARGO)</span>
+                        @elseif($selectedTier === 'vip')
+                            <x-icon name="sparkles" class="w-4 h-4 shrink-0" />
+                            <span>حالت قفل‌شده: VIP اختصاصی</span>
+                        @else
+                            <x-icon name="plane" class="w-4 h-4 shrink-0" />
+                            <span>حالت قفل‌شده: مسافری عادی</span>
+                        @endif
                     </span>
                 @endif
             </div>
@@ -125,8 +138,9 @@
                 </div>
 
                 @if($contractModeMismatch && $selectedAircraftModel && $selectedContract)
-                    <div class="p-3 rounded-xl bg-error/15 border border-error/50 text-red-800 dark:text-rose-200 font-bold">
-                        ⛔ عدم تطابق حقوق پروازی! قرارداد {{ $selectedContract->code }} مجوز حالت <strong>{{ $selectedAircraftModel->effectiveFlightMode()->labelFa() }}</strong> را ندارد. لطفاً قرارداد مناسب ببندید یا هواپیمای منطبق انتخاب کنید.
+                    <div class="p-3 rounded-xl bg-error/15 border border-error/50 text-red-800 dark:text-rose-200 font-bold flex items-start gap-2">
+                        <x-icon name="ban" class="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>عدم تطابق حقوق پروازی! قرارداد <bdi dir="ltr" class="tabular-nums-ltr">{{ $selectedContract->code }}</bdi> مجوز حالت <strong>{{ $selectedAircraftModel->effectiveFlightMode()->labelFa() }}</strong> را ندارد. لطفاً قرارداد مناسب ببندید یا هواپیمای منطبق انتخاب کنید.</span>
                     </div>
                 @endif
 
@@ -260,37 +274,42 @@
                 @if($preview['is_detoured'])
                     <div class="p-2.5 rounded-xl bg-warning/15 border border-warning/40 text-amber-900 dark:text-amber-200 space-y-0.5">
                         <div class="font-black flex items-center justify-between gap-2">
-                            <span>⛔ دور زدن حریم هوایی بسته</span>
-                            <span class="tabular-nums-ltr">+{{ number_format($preview['detour_distance_km']) }} km</span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <x-icon name="ban" class="w-4 h-4 shrink-0" />
+                                <span>دور زدن حریم هوایی بسته</span>
+                            </span>
+                            <bdi dir="ltr" class="tabular-nums-ltr">+{{ number_format($preview['detour_distance_km']) }} km</bdi>
                         </div>
-                        <div class="text-[11px]">کشورها: <strong>{{ collect($preview['avoided_countries'])->pluck('country_fa')->implode('، ') }}</strong> • سوخت اضافه: <strong class="tabular-nums-ltr">+${{ number_format($preview['detour_fuel_cost']) }}</strong></div>
+                        <div class="text-[11px]">کشورها: <strong>{{ collect($preview['avoided_countries'])->pluck('country_fa')->implode('، ') }}</strong> • سوخت اضافه: <strong class="tabular-nums-ltr"><bdi dir="ltr">+${{ number_format($preview['detour_fuel_cost']) }}</bdi></strong></div>
                     </div>
                 @endif
 
                 @if(! empty($preview['path_blocked']))
-                    <div class="p-2.5 rounded-xl bg-error/15 border border-error/40 text-red-800 dark:text-rose-200 font-bold">
-                        ⛔ محاصره کامل هوایی! هیچ مسیر آزادی وجود ندارد.
+                    <div class="p-2.5 rounded-xl bg-error/15 border border-error/40 text-red-800 dark:text-rose-200 font-bold flex items-center gap-1.5">
+                        <x-icon name="ban" class="w-4 h-4 shrink-0" />
+                        <span>محاصره کامل هوایی! هیچ مسیر آزادی وجود ندارد.</span>
                     </div>
                 @elseif(! $preview['within_range'])
-                    <div class="p-2.5 rounded-xl bg-error/15 border border-error/40 text-red-800 dark:text-rose-200 font-bold">
-                        ⚠ بُرد هواپیما ({{ number_format($preview['range_km']) }} km) کمتر از مسافت مسیر ({{ number_format($preview['distance_km']) }} km) است!
+                    <div class="p-2.5 rounded-xl bg-error/15 border border-error/40 text-red-800 dark:text-rose-200 font-bold flex items-center gap-1.5">
+                        <x-icon name="alert" class="w-4 h-4 shrink-0" />
+                        <span>بُرد هواپیما (<bdi dir="ltr" class="tabular-nums-ltr">{{ number_format($preview['range_km']) }} km</bdi>) کمتر از مسافت مسیر (<bdi dir="ltr" class="tabular-nums-ltr">{{ number_format($preview['distance_km']) }} km</bdi>) است!</span>
                     </div>
                 @endif
 
                 <div class="grid grid-cols-2 gap-2">
                     <div class="p-2.5 rounded-xl bg-base-200 border border-base-300/60">
-                        <div class="text-[10px] text-base-content/65">مسافت / زمان / سوخت بارگیری</div>
+                        <div class="text-[10px] text-base-content/70">مسافت / زمان / سوخت بارگیری</div>
                         <div class="font-black text-base-content tabular-nums-ltr mt-0.5">{{ number_format($preview['distance_km']) }} km • {{ $preview['duration_game_minutes'] }}m</div>
-                        <div class="text-[10px] text-base-content/65 tabular-nums-ltr">سوخت کل ICAO: {{ number_format($preview['fuel_required_kg'] ?? 0) }} kg</div>
+                        <div class="text-[10px] text-base-content/70 tabular-nums-ltr">سوخت کل ICAO: {{ number_format($preview['fuel_required_kg'] ?? 0) }} kg</div>
                     </div>
                     <div class="p-2.5 rounded-xl bg-base-200 border border-base-300/60">
-                        <div class="text-[10px] text-base-content/65">سقف Payload-Range و تخمین اشغال</div>
+                        <div class="text-[10px] text-base-content/70">سقف Payload-Range و تخمین اشغال</div>
                         @if($isCargoPrev)
                             <div class="font-black text-orange-700 dark:text-orange-400 tabular-nums-ltr mt-0.5">{{ number_format(($preview['est_gen_kg'] ?? 0) + ($preview['est_exp_kg'] ?? 0)) }} kg ({{ round(($preview['est_load_factor'] ?? 0) * 100) }}%)</div>
-                            <div class="text-[10px] text-base-content/65 tabular-nums-ltr">حد Payload-Range: {{ number_format($preview['payload_cap_kg'] ?? 0) }} kg</div>
+                            <div class="text-[10px] text-base-content/70 tabular-nums-ltr">حد Payload-Range: {{ number_format($preview['payload_cap_kg'] ?? 0) }} kg</div>
                         @else
                             <div class="font-black text-sky-700 dark:text-cyan-400 tabular-nums-ltr mt-0.5">{{ ($preview['est_eco'] ?? 0) + ($preview['est_biz'] ?? 0) + ($preview['est_vip'] ?? 0) }} مسافر ({{ round(($preview['est_load_factor'] ?? 0) * 100) }}%)</div>
-                            <div class="text-[10px] text-base-content/65 tabular-nums-ltr">حد Payload-Range: {{ number_format($preview['max_pax_by_payload'] ?? 0) }} نفر ({{ number_format($preview['payload_cap_kg'] ?? 0) }} kg)</div>
+                            <div class="text-[10px] text-base-content/70 tabular-nums-ltr">حد Payload-Range: {{ number_format($preview['max_pax_by_payload'] ?? 0) }} نفر ({{ number_format($preview['payload_cap_kg'] ?? 0) }} kg)</div>
                         @endif
                     </div>
                 </div>
@@ -337,7 +356,7 @@
                     @endif
                 </div>
             @else
-                <div class="text-base-content/65 py-10 text-center bg-base-200/40 rounded-xl">
+                <div class="text-base-content/70 py-10 text-center bg-base-200/40 rounded-xl">
                     برای مشاهده ریز هزینه‌های واقعی هوانوردی (سوخت، MTOW، ترمینال، FIR، کترینگ، گیت، کرو و حد Payload-Range)، مسیر و هواپیما را انتخاب کنید.
                 </div>
             @endif
@@ -371,7 +390,7 @@
                                     {{ $isCargoS ? 'CARGO باری' : ($isVipS ? 'VIP اختصاصی' : 'مسافری') }}
                                 </span>
                             </div>
-                            <div class="text-[11px] text-base-content/65 truncate">{{ $s->airlineAirplane->airplane->name }}</div>
+                            <div class="text-[11px] text-base-content/70 truncate">{{ $s->airlineAirplane->airplane->name }}</div>
                         </div>
                         <span class="route-code-ltr font-black text-sm text-amber-700 dark:text-amber-400 shrink-0">
                             <span>{{ $s->outboundOrigin->airport->iata_code }}</span>
@@ -381,13 +400,13 @@
                     </div>
                     <div class="bg-base-100 rounded-lg p-2.5 border border-base-300/60">
                         @if($isCargoS)
-                            <div class="text-[10px] text-base-content/60">نرخ بار عمومی / فوری ($/kg)</div>
+                            <div class="text-[10px] text-base-content/70">نرخ بار عمومی / فوری ($/kg)</div>
                             <div class="font-bold text-orange-700 dark:text-orange-400 tabular-nums-ltr">${{ $s->general_cargo_rate_per_kg }} / ${{ $s->express_cargo_rate_per_kg }}</div>
                         @elseif($isVipS)
-                            <div class="text-[10px] text-base-content/60">نرخ بلیط VIP اختصاصی</div>
+                            <div class="text-[10px] text-base-content/70">نرخ بلیط VIP اختصاصی</div>
                             <div class="font-bold text-purple-700 dark:text-purple-400 tabular-nums-ltr">${{ number_format($s->vip_price) }}</div>
                         @else
-                            <div class="text-[10px] text-base-content/60">نرخ بلیط (اکونومی / بیزنس / VIP)</div>
+                            <div class="text-[10px] text-base-content/70">نرخ بلیط (اکونومی / بیزنس / VIP)</div>
                             <div class="font-bold tabular-nums-ltr">${{ $s->eco_price }} / ${{ $s->biz_price }} / ${{ $s->vip_price }}</div>
                         @endif
                     </div>
@@ -403,7 +422,7 @@
                     </div>
                 </div>
             @empty
-                <div class="text-center py-6 text-xs text-base-content/65 bg-base-200/40 rounded-xl">هنوز خط پروازی خودکاری ثبت نکرده‌اید.</div>
+                <div class="text-center py-6 text-xs text-base-content/70 bg-base-200/40 rounded-xl">هنوز خط پروازی خودکاری ثبت نکرده‌اید.</div>
             @endforelse
         </div>
 
@@ -432,7 +451,7 @@
                                     {{ $isCargoS ? 'باری CARGO' : ($isVipS ? 'VIP اختصاصی' : 'مسافری عادی') }}
                                 </span>
                             </td>
-                            <td class="font-bold text-base-content">{{ $s->airlineAirplane->callsign }} <span class="text-base-content/60 block text-[10px] font-normal">{{ $s->airlineAirplane->airplane->name }}</span></td>
+                            <td class="font-bold text-base-content">{{ $s->airlineAirplane->callsign }} <span class="text-base-content/70 block text-[10px] font-normal">{{ $s->airlineAirplane->airplane->name }}</span></td>
                             <td>
                                 <span class="route-code-ltr font-bold text-base-content">
                                     <span>{{ $s->outboundOrigin->airport->iata_code }}</span>
@@ -451,7 +470,7 @@
                             </td>
                             <td>
                                 <span>{{ $s->next_leg === 'outbound' ? 'رفت' : 'برگشت' }}</span>
-                                <span class="block text-[10px] text-base-content/60 tabular-nums-ltr">سوخت ذخیره {{ $s->fuel_reserve_pct ?? 15 }}%</span>
+                                <span class="block text-[10px] text-base-content/70 tabular-nums-ltr">سوخت ذخیره {{ $s->fuel_reserve_pct ?? 15 }}%</span>
                             </td>
                             <td>
                                 <div class="flex items-center gap-1.5">
@@ -461,7 +480,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="text-center py-6 text-base-content/65">هنوز خط پروازی خودکاری ثبت نکرده‌اید.</td></tr>
+                        <tr><td colspan="6" class="text-center py-6 text-base-content/70">هنوز خط پروازی خودکاری ثبت نکرده‌اید.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -520,37 +539,43 @@
                                     <span>{{ $fl->divertedToDiversionAirport?->iata_code ?? $fl->divertedToMatchAirport?->airport?->iata_code ?? $fl->destinationAirport->airport->iata_code }}</span>
                                 </span>
                                 @if($fl->detour_distance_km > 0)
-                                    <span class="block text-[10px] font-bold text-amber-700 dark:text-amber-400 tabular-nums-ltr">دور زدن +{{ number_format($fl->detour_distance_km) }} km</span>
+                                    <span class="block text-[10px] font-bold text-amber-700 dark:text-amber-400">دور زدن <bdi dir="ltr" class="tabular-nums-ltr">+{{ number_format($fl->detour_distance_km) }} km</bdi></span>
                                 @endif
                             </td>
                             <td class="text-[11px]">{{ $fl->airlineAirplane->airplane->name }}</td>
                             <td class="tabular-nums-ltr">
                                 @if($fl->flight_type->value === 'ferry')
-                                    <span class="text-base-content/50">انتقال خالی</span>
+                                    <span class="text-base-content/70">انتقال خالی</span>
                                 @elseif($isCargoF)
-                                    <span class="text-orange-700 dark:text-orange-400 font-bold">${{ $fl->general_cargo_rate }} / ${{ $fl->express_cargo_rate }}/kg</span>
+                                    <span class="text-orange-700 dark:text-orange-400 font-bold"><bdi dir="ltr">${{ $fl->general_cargo_rate }} / ${{ $fl->express_cargo_rate }}/kg</bdi></span>
                                 @elseif($isVipF)
-                                    <span class="text-purple-700 dark:text-purple-400 font-bold">${{ number_format($fl->vip_price) }}</span>
+                                    <span class="text-purple-700 dark:text-purple-400 font-bold"><bdi dir="ltr">${{ number_format($fl->vip_price) }}</bdi></span>
                                 @else
-                                    <span>${{ $fl->eco_price }} / ${{ $fl->biz_price }}</span>
+                                    <bdi dir="ltr">${{ $fl->eco_price }} / ${{ $fl->biz_price }}</bdi>
                                 @endif
                             </td>
                             <td class="tabular-nums-ltr">
                                 @if($isCargoF)
-                                    <strong class="text-orange-700 dark:text-orange-400">{{ number_format($fl->totalCargoKg()) }} kg</strong>
+                                    <strong class="text-orange-700 dark:text-orange-400"><bdi dir="ltr">{{ number_format($fl->totalCargoKg()) }} kg</bdi></strong>
                                 @else
                                     <strong class="text-sky-700 dark:text-cyan-400">{{ $fl->totalPassengers() }} نفر</strong>
                                 @endif
                             </td>
                             <td class="font-bold tabular-nums-ltr {{ $fl->net_profit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400' }}">
-                                {{ $fl->is_revenue_settled ? ($fl->net_profit >= 0 ? '+' : '-') . '$' . number_format(abs($fl->net_profit)) : '—' }}
+                                <bdi dir="ltr">{{ $fl->is_revenue_settled ? ($fl->net_profit >= 0 ? '+' : '-') . '$' . number_format(abs($fl->net_profit)) : '—' }}</bdi>
                             </td>
                             <td>
                                 <span class="badge badge-xs {{ $fl->status->badgeClass() }}">{{ $fl->status->labelFa() }}</span>
                                 @if($fl->emergency_type)
-                                    <span class="block text-[10px] text-red-700 dark:text-rose-400 font-bold mt-0.5 truncate max-w-[160px]">🆘 {{ $fl->emergency_type->labelFa() }}</span>
+                                    <span class="flex items-center gap-1 text-[10px] text-red-700 dark:text-rose-400 font-bold mt-0.5 truncate max-w-[160px]">
+                                        <x-icon name="shield-alert" class="w-3 h-3 shrink-0" />
+                                        <span class="truncate">{{ $fl->emergency_type->labelFa() }}</span>
+                                    </span>
                                 @elseif($fl->crash_reason_fa)
-                                    <span class="block text-[10px] text-red-700 dark:text-rose-400 font-bold mt-0.5 max-w-[180px] truncate" title="{{ $fl->crash_reason_fa }}">💥 {{ $fl->crash_reason_fa }}</span>
+                                    <span class="flex items-center gap-1 text-[10px] text-red-700 dark:text-rose-400 font-bold mt-0.5 max-w-[180px] truncate" title="{{ $fl->crash_reason_fa }}">
+                                        <x-icon name="alert" class="w-3 h-3 shrink-0" />
+                                        <span class="truncate">{{ $fl->crash_reason_fa }}</span>
+                                    </span>
                                 @endif
                             </td>
                             <td>
@@ -560,28 +585,32 @@
                                         <button type="button" wire:click="cancelFlight({{ $fl->id }})" wire:confirm="لغو پرواز شامل خسارت و افت اعتبار است. ادامه؟" class="btn btn-xs btn-ghost text-red-700 dark:text-rose-400">لغو</button>
                                     </div>
                                 @else
-                                    <span class="text-base-content/40">—</span>
+                                    <span class="text-base-content/70">—</span>
                                 @endif
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="10" class="text-center py-6 text-base-content/65">هنوز پروازی در این اتاق ثبت نشده است.</td></tr>
+                        <tr><td colspan="10" class="text-center py-6 text-base-content/70">هنوز پروازی در این اتاق ثبت نشده است.</td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
 
-        <!-- Mobile Monitor Cards -->
+        <!-- Mobile Monitor Cards (Full Desktop Parity: Prices, Detour, Emergency/Crash & Delay/Cancel Controls) -->
         <div class="md:hidden space-y-2.5">
             @forelse($recentFlights as $fl)
                 @php
                     $isCargoF = $fl->isCargo();
                     $isVipF = $fl->isVip();
+                    $canControlMobile = $fl->airline_id === $airline->id && in_array($fl->status->value, ['scheduled', 'boarding', 'delayed'], true);
                 @endphp
                 <div class="p-3.5 rounded-xl border text-xs space-y-2 {{ $fl->airline_id === $airline->id ? 'bg-amber-500/10 border-amber-500/40' : 'bg-base-200/70 border-base-300' }}">
                     <div class="flex items-center justify-between gap-2">
                         <div class="flex items-center gap-1.5 flex-wrap">
-                            <span class="font-black text-base-content tabular-nums-ltr">{{ $fl->flight_number }}</span>
+                            <span class="font-black text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ $fl->flight_number }}</bdi></span>
+                            @if($fl->flight_type->value === 'ferry')
+                                <span class="badge badge-xs badge-secondary font-bold">Ferry</span>
+                            @endif
                             <span class="badge badge-xs font-black {{ $isCargoF ? 'badge-warning text-slate-950' : ($isVipF ? 'badge-secondary' : 'badge-info') }}">{{ $isCargoF ? 'CARGO' : ($isVipF ? 'VIP' : 'مسافری') }}</span>
                             <span class="badge badge-xs {{ $fl->status->badgeClass() }}">{{ $fl->status->labelFa() }}</span>
                         </div>
@@ -591,30 +620,89 @@
                             <span>{{ $fl->divertedToDiversionAirport?->iata_code ?? $fl->divertedToMatchAirport?->airport?->iata_code ?? $fl->destinationAirport->airport->iata_code }}</span>
                         </span>
                     </div>
+
                     <div class="text-[11px] text-base-content/75 truncate">{{ $fl->airline->name }} • {{ $fl->airlineAirplane->airplane->name }}</div>
-                    <div class="flex items-center justify-between bg-base-100 rounded-lg p-2 border border-base-300/60">
-                        <span class="font-bold tabular-nums-ltr">
-                            {{ $isCargoF ? number_format($fl->totalCargoKg()) . ' kg' : $fl->totalPassengers() . ' نفر' }}
-                        </span>
-                        <span class="font-black tabular-nums-ltr {{ $fl->net_profit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400' }}">
-                            {{ $fl->is_revenue_settled ? ($fl->net_profit >= 0 ? '+' : '-') . '$' . number_format(abs($fl->net_profit)) : '—' }}
-                        </span>
+
+                    @if($fl->detour_distance_km > 0)
+                        <div class="text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                            دور زدن حریم بسته: <bdi dir="ltr" class="tabular-nums-ltr">+{{ number_format($fl->detour_distance_km) }} km</bdi>
+                        </div>
+                    @endif
+
+                    @if($fl->emergency_type)
+                        <div class="flex items-center gap-1.5 text-[11px] text-red-700 dark:text-rose-400 font-bold bg-error/10 border border-error/30 rounded-lg px-2.5 py-1.5">
+                            <x-icon name="shield-alert" class="w-3.5 h-3.5 shrink-0" />
+                            <span>{{ $fl->emergency_type->labelFa() }}</span>
+                        </div>
+                    @elseif($fl->crash_reason_fa)
+                        <div class="flex items-center gap-1.5 text-[11px] text-red-700 dark:text-rose-400 font-bold bg-error/10 border border-error/30 rounded-lg px-2.5 py-1.5">
+                            <x-icon name="alert" class="w-3.5 h-3.5 shrink-0" />
+                            <span>{{ $fl->crash_reason_fa }}</span>
+                        </div>
+                    @endif
+
+                    <div class="grid grid-cols-3 gap-1.5 bg-base-100 rounded-lg p-2 border border-base-300/60 text-center">
+                        <div>
+                            <div class="text-[10px] text-base-content/70">نرخ</div>
+                            <div class="font-bold tabular-nums-ltr">
+                                @if($fl->flight_type->value === 'ferry')
+                                    <span class="text-base-content/70">خالی</span>
+                                @elseif($isCargoF)
+                                    <span class="text-orange-700 dark:text-orange-400"><bdi dir="ltr">${{ $fl->general_cargo_rate }}/${{ $fl->express_cargo_rate }}</bdi></span>
+                                @elseif($isVipF)
+                                    <span class="text-purple-700 dark:text-purple-400"><bdi dir="ltr">${{ number_format($fl->vip_price) }}</bdi></span>
+                                @else
+                                    <bdi dir="ltr">${{ $fl->eco_price }} / ${{ $fl->biz_price }}</bdi>
+                                @endif
+                            </div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-base-content/70">{{ $isCargoF ? 'بار' : 'مسافر' }}</div>
+                            <div class="font-bold tabular-nums-ltr">
+                                @if($isCargoF)
+                                    <bdi dir="ltr">{{ number_format($fl->totalCargoKg()) }} kg</bdi>
+                                @else
+                                    {{ $fl->totalPassengers() }} نفر
+                                @endif
+                            </div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-base-content/70">سود خالص</div>
+                            <div class="font-black tabular-nums-ltr {{ $fl->net_profit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400' }}">
+                                <bdi dir="ltr">{{ $fl->is_revenue_settled ? ($fl->net_profit >= 0 ? '+' : '-') . '$' . number_format(abs($fl->net_profit)) : '—' }}</bdi>
+                            </div>
+                        </div>
                     </div>
+
+                    @if($canControlMobile)
+                        <div class="grid grid-cols-2 gap-2 pt-1">
+                            <button type="button" wire:click="delayFlight({{ $fl->id }})"
+                                    class="btn btn-xs btn-outline border-amber-500/60 text-amber-700 dark:text-amber-400 font-bold min-h-[40px]">
+                                تأخیر پرواز
+                            </button>
+                            <button type="button" wire:click="cancelFlight({{ $fl->id }})"
+                                    wire:confirm="لغو پرواز شامل خسارت و افت اعتبار است. ادامه؟"
+                                    class="btn btn-xs btn-outline btn-error font-bold min-h-[40px]">
+                                لغو پرواز
+                            </button>
+                        </div>
+                    @endif
                 </div>
             @empty
-                <div class="text-center py-6 text-xs text-base-content/65 bg-base-200/40 rounded-xl">هنوز پروازی ثبت نشده است.</div>
+                <div class="text-center py-6 text-xs text-base-content/70 bg-base-200/40 rounded-xl">هنوز پروازی ثبت نشده است.</div>
             @endforelse
         </div>
     </div>
 
     <!-- Accessible Strict 2-Mode Edit Schedule Pricing Modal -->
     @if($editingScheduleId)
-        <div class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
+        <div class="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
              role="dialog" aria-modal="true" aria-labelledby="edit-schedule-title"
              x-data
+             x-init="$nextTick(() => $refs.editScheduleCard?.focus())"
              x-on:keydown.escape.window="$wire.closeEditSchedule()"
              wire:click.self="closeEditSchedule">
-            <div class="bg-base-100 text-base-content border border-info/50 rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4 shadow-2xl text-xs">
+            <div x-ref="editScheduleCard" tabindex="-1" class="bg-base-100 text-base-content border border-info/50 rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4 shadow-2xl text-xs focus:outline-none">
                 <div class="flex justify-between items-center gap-2">
                     <h3 id="edit-schedule-title" class="font-black text-base text-base-content">
                         ویرایش تعرفه خط ({{ $editMode === 'cargo' ? 'باری CARGO' : ($editTier === 'vip' ? 'VIP اختصاصی' : 'مسافری عادی') }})

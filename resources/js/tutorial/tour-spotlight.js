@@ -41,6 +41,7 @@ class TourSpotlightEngine {
 
     syncMissions(missions, matchId) {
         this.boot();
+        const wasActive = this.active;
         if (Array.isArray(missions) && missions.length > 0) {
             this.missions = missions;
         }
@@ -48,13 +49,13 @@ class TourSpotlightEngine {
             this.matchId = String(matchId);
         }
 
-        // Resume persisted spotlight across Livewire wire:navigate transitions
+        // Resume persisted spotlight across Livewire wire:navigate transitions & resync live completion badges
         const saved = this.readSavedStep();
         if (saved !== null && this.missions.length > 0) {
             const clamped = Math.max(0, Math.min(this.missions.length - 1, saved));
             this.active = true;
             this.stepIndex = clamped;
-            this.renderStep({ scroll: true });
+            this.renderStep({ scroll: !wasActive });
         } else if (this.active) {
             this.renderStep({ scroll: false });
         }
@@ -176,7 +177,7 @@ class TourSpotlightEngine {
         const root = document.createElement('div');
         root.id = 'airlines-tour-spotlight-root';
         root.setAttribute('dir', 'rtl');
-        root.className = 'fixed inset-0 z-[60] pointer-events-none';
+        root.className = 'fixed inset-0 z-[65] pointer-events-none';
 
         const backdrop = document.createElement('div');
         backdrop.className = 'fixed inset-0 bg-slate-950/65 transition-opacity duration-200 pointer-events-auto';
@@ -243,7 +244,8 @@ class TourSpotlightEngine {
 
         if (target && scroll) {
             try {
-                target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+                const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center', inline: 'nearest' });
             } catch (_) {}
             if (this.settleTimer) clearTimeout(this.settleTimer);
             this.settleTimer = setTimeout(() => this.positionElements(target), 280);
@@ -267,13 +269,13 @@ class TourSpotlightEngine {
                     <h4 class="font-black text-sm text-base-content leading-snug">${this.escapeHtml(mission.title_fa)}</h4>
                 </div>
                 <button type="button" data-tour-action="close" aria-label="بستن راهنما"
-                        class="btn btn-xs btn-ghost btn-circle shrink-0 min-h-[30px] min-w-[30px]">✕</button>
+                        class="btn btn-sm btn-ghost btn-circle shrink-0 min-h-[44px] min-w-[44px]">✕</button>
             </div>
 
             <p class="text-[11.5px] text-base-content/85 leading-relaxed">${this.escapeHtml(mission.short_fa)}</p>
 
             <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-base-content/90 leading-relaxed">
-                <span class="font-black text-amber-700 dark:text-amber-400">💡 نکته فرماندهی: </span>
+                <span class="font-black text-amber-700 dark:text-amber-400">نکته فرماندهی: </span>
                 ${this.escapeHtml(mission.coach_tip_fa)}
             </div>
 
@@ -283,23 +285,23 @@ class TourSpotlightEngine {
                 </div>
             ` : ''}
 
-            <div class="flex flex-wrap items-center gap-1.5 pt-1">
+            <div class="flex flex-wrap items-center gap-2 pt-1">
                 ${!onCurrentPage && mission.url ? `
                     <a href="${this.escapeHtml(mission.url)}" data-tour-action="navigate"
-                       class="btn btn-warning btn-xs text-slate-950 font-black flex-1 min-h-[34px]">
+                       class="btn btn-warning btn-sm text-slate-950 font-black flex-1 min-h-[44px]">
                         برو به بخش مربوطه
                     </a>
                 ` : ''}
 
-                <div class="flex items-center gap-1.5 ${(!onCurrentPage && mission.url) ? 'w-full' : 'flex-1'}">
+                <div class="flex items-center gap-2 ${(!onCurrentPage && mission.url) ? 'w-full' : 'flex-1'}">
                     ${this.stepIndex > 0 ? `
                         <button type="button" data-tour-action="prev"
-                                class="btn btn-ghost btn-xs border border-base-300 min-h-[34px] font-bold">
+                                class="btn btn-ghost btn-sm border border-base-300 min-h-[44px] px-3.5 font-bold">
                             قبلی
                         </button>
                     ` : ''}
                     <button type="button" data-tour-action="next"
-                            class="btn ${isLast ? 'btn-success' : 'btn-primary'} btn-xs font-black flex-1 min-h-[34px]">
+                            class="btn ${isLast ? 'btn-success' : 'btn-primary'} btn-sm font-black flex-1 min-h-[44px]">
                         ${isLast ? 'پایان تور ✓' : 'گام بعدی ←'}
                     </button>
                 </div>
@@ -307,12 +309,12 @@ class TourSpotlightEngine {
 
             <div class="flex items-center justify-between gap-2 pt-2 border-t border-base-300 text-[11px]">
                 <a href="${this.escapeHtml(mission.academy_url || '/academy')}" data-tour-action="academy"
-                   class="font-bold text-amber-700 dark:text-amber-400 hover:underline truncate">
-                    📘 مطالعه عمیق در آکادمی پرواز
+                   class="font-bold text-amber-700 dark:text-amber-400 hover:underline truncate min-h-[44px] inline-flex items-center">
+                    مطالعه عمیق در آکادمی پرواز
                 </a>
                 <button type="button" data-tour-action="dismiss"
-                        class="text-base-content/60 hover:text-error font-bold shrink-0 cursor-pointer">
-                    مخفی‌سازی تور
+                        class="text-base-content/75 hover:text-error font-bold shrink-0 cursor-pointer min-h-[44px] inline-flex items-center px-2">
+                    توقف تور
                 </button>
             </div>
         `;

@@ -486,6 +486,10 @@ class FleetManagementService
             throw new RuntimeException('فقط مالکِ در اختیار هواپیما می‌تواند آن را برای فروش بگذارد.');
         }
 
+        if ((int) $aircraft->purchase_value <= 0 || $aircraft->activeLease()->exists()) {
+            throw new RuntimeException('هواپیمای استیجاری متعلق به بازار لیزینگ است و امکان فروش آن وجود ندارد؛ برای بازگرداندن از گزینه فسخ اجاره استفاده کنید.');
+        }
+
         if ($aircraft->status !== AirlineAirplaneStatusEnum::IDLE) {
             throw new RuntimeException('هواپیما برای فروش باید در وضعیت آماده پرواز باشد.');
         }
@@ -543,6 +547,10 @@ class FleetManagementService
     {
         if ($aircraft->owner_airline_id !== $airline->id || $aircraft->operator_airline_id !== $airline->id) {
             throw new RuntimeException('شما مالک این هواپیما نیستید.');
+        }
+
+        if ((int) $aircraft->purchase_value <= 0 || $aircraft->activeLease()->exists()) {
+            throw new RuntimeException('هواپیمای استیجاری متعلق به بازار لیزینگ است و امکان فروش آن وجود ندارد؛ برای بازگرداندن از گزینه فسخ اجاره استفاده کنید.');
         }
 
         if ($aircraft->is_starter && $airline->ownedAirplanes()->count() <= 1) {
@@ -669,6 +677,10 @@ class FleetManagementService
             throw new RuntimeException('فقط مالکِ در اختیار هواپیما می‌تواند آن را اجاره دهد.');
         }
 
+        if ((int) $aircraft->purchase_value <= 0 || $aircraft->activeLease()->exists()) {
+            throw new RuntimeException('هواپیمای استیجاری متعلق به بازار لیزینگ است و امکان اجاره مجدد آن وجود ندارد.');
+        }
+
         if ($aircraft->status !== AirlineAirplaneStatusEnum::IDLE) {
             throw new RuntimeException('هواپیما برای آگهی اجاره باید در وضعیت آماده پرواز باشد.');
         }
@@ -747,9 +759,11 @@ class FleetManagementService
 
         // 1. Active aircraft leases
         $activeLeases = $match->leases()
-            ->with(['lessorAirline', 'lesseeAirline', 'airlineAirplane'])
+            ->with(['lessorAirline.wallet', 'lesseeAirline.wallet', 'airlineAirplane'])
             ->where('status', LeaseStatusEnum::ACTIVE)
             ->get();
+
+        $leaseLedgerEntries = [];
 
         foreach ($activeLeases as $lease) {
             $aircraft = $lease->airlineAirplane;
@@ -763,20 +777,31 @@ class FleetManagementService
             if ($elapsedHours >= 1 && $lease->lesseeAirline) {
                 $amount = $elapsedHours * (int) $lease->hourly_rate;
                 if ($lease->lessorAirline) {
-                    $this->finance->transferOperational(
-                        $lease->lesseeAirline,
-                        $lease->lessorAirline,
-                        $amount,
-                        'lease_payment',
-                        "اجاره‌بهای {$aircraft->callsign}"
-                    );
+                    $leaseLedgerEntries[] = [
+                        'airline' => $lease->lesseeAirline,
+                        'type' => 'withdraw',
+                        'amount' => $amount,
+                        'category' => 'lease_payment',
+                        'description_fa' => "اجاره‌بهای {$aircraft->callsign}",
+                        'meta' => ['counterparty_airline_id' => $lease->lessorAirline->id],
+                    ];
+                    $leaseLedgerEntries[] = [
+                        'airline' => $lease->lessorAirline,
+                        'type' => 'deposit',
+                        'amount' => $amount,
+                        'category' => 'lease_payment',
+                        'description_fa' => "اجاره‌بهای {$aircraft->callsign}",
+                        'meta' => ['counterparty_airline_id' => $lease->lesseeAirline->id],
+                    ];
                 } else {
-                    $this->finance->chargeOperational(
-                        $lease->lesseeAirline,
-                        $amount,
-                        'lease_payment',
-                        "اجاره‌بهای بازار {$aircraft->callsign}"
-                    );
+                    $leaseLedgerEntries[] = [
+                        'airline' => $lease->lesseeAirline,
+                        'type' => 'withdraw',
+                        'amount' => $amount,
+                        'category' => 'lease_payment',
+                        'description_fa' => "اجاره‌بهای بازار {$aircraft->callsign}",
+                        'meta' => [],
+                    ];
                 }
                 $lease->update(['last_billed_game_min' => (int) $lease->last_billed_game_min + ($elapsedHours * 60)]);
             }
@@ -793,20 +818,31 @@ class FleetManagementService
 
                     if ($refund > 0) {
                         if ($lease->lessorAirline) {
-                            $this->finance->transferOperational(
-                                $lease->lessorAirline,
-                                $lease->lesseeAirline,
-                                $refund,
-                                'lease_deposit_refund',
-                                "بازگشت ودیعه اجاره هواپیمای {$aircraft->callsign}"
-                            );
+                            $leaseLedgerEntries[] = [
+                                'airline' => $lease->lessorAirline,
+                                'type' => 'withdraw',
+                                'amount' => $refund,
+                                'category' => 'lease_deposit_refund',
+                                'description_fa' => "بازگشت ودیعه اجاره هواپیمای {$aircraft->callsign}",
+                                'meta' => ['counterparty_airline_id' => $lease->lesseeAirline->id],
+                            ];
+                            $leaseLedgerEntries[] = [
+                                'airline' => $lease->lesseeAirline,
+                                'type' => 'deposit',
+                                'amount' => $refund,
+                                'category' => 'lease_deposit_refund',
+                                'description_fa' => "بازگشت ودیعه اجاره هواپیمای {$aircraft->callsign}",
+                                'meta' => ['counterparty_airline_id' => $lease->lessorAirline->id],
+                            ];
                         } else {
-                            $this->finance->deposit(
-                                $lease->lesseeAirline,
-                                $refund,
-                                'lease_deposit_refund',
-                                "بازگشت ودیعه اجاره بازار هواپیمای {$aircraft->callsign}"
-                            );
+                            $leaseLedgerEntries[] = [
+                                'airline' => $lease->lesseeAirline,
+                                'type' => 'deposit',
+                                'amount' => $refund,
+                                'category' => 'lease_deposit_refund',
+                                'description_fa' => "بازگشت ودیعه اجاره بازار هواپیمای {$aircraft->callsign}",
+                                'meta' => [],
+                            ];
                         }
                     }
                 }
@@ -825,6 +861,10 @@ class FleetManagementService
 
                 $lease->update(['status' => LeaseStatusEnum::ENDED]);
             }
+        }
+
+        if ($leaseLedgerEntries !== []) {
+            $this->finance->applyBatchEntries($leaseLedgerEntries);
         }
 
         // 2. Fixed hourly Hull Insurance & Base Hangar/Crew Overhead per active fleet aircraft
@@ -885,18 +925,24 @@ class FleetManagementService
         }
 
         if (! empty($chargesByAirline)) {
-            $airlines = $match->airlines()->whereIn('id', array_keys($chargesByAirline))->get()->keyBy('id');
+            $airlines = $match->airlines()->with('wallet')->whereIn('id', array_keys($chargesByAirline))->get()->keyBy('id');
+            $opexEntries = [];
             foreach ($chargesByAirline as $airlineId => $amount) {
                 $airline = $airlines->get($airlineId);
                 if ($airline && $amount > 0) {
                     $cnt = $countByAirline[$airlineId] ?? 1;
-                    $this->finance->chargeOperational(
-                        $airline,
-                        $amount,
-                        'fixed_opex',
-                        "بیمه بدنه و هزینه ثابت آشیانه ({$cnt} فروند — {$elapsedOpexHours} ساعت بازی)"
-                    );
+                    $opexEntries[] = [
+                        'airline' => $airline,
+                        'type' => 'withdraw',
+                        'amount' => $amount,
+                        'category' => 'fixed_opex',
+                        'description_fa' => "بیمه بدنه و هزینه ثابت آشیانه ({$cnt} فروند — {$elapsedOpexHours} ساعت بازی)",
+                        'meta' => [],
+                    ];
                 }
+            }
+            if ($opexEntries !== []) {
+                $this->finance->applyBatchEntries($opexEntries);
             }
         }
 

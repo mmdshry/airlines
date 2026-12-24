@@ -28,12 +28,12 @@
     <x-toast-stack />
 
     <div class="min-h-screen flex flex-col justify-center items-center px-4 py-8 relative bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.12),_transparent_55%)]">
-        <!-- Theme toggle top-left -->
+        <!-- Theme toggle top-start/end (RTL logical) -->
         <div
             x-data="{ theme: 'dark', sync() { this.theme = document.documentElement.dataset.theme === 'corporate' ? 'light' : 'dark'; } }"
             x-init="sync()"
             @aviation-theme-changed.window="sync()"
-            class="absolute top-4 left-4"
+            class="absolute top-4 start-4"
         >
             <button type="button" onclick="window.toggleAviationTheme()" class="btn btn-ghost btn-sm btn-circle min-h-[44px] min-w-[44px]" :aria-label="theme === 'dark' ? 'تغییر به تم روشن' : 'تغییر به تم تاریک'">
                 <span x-show="theme === 'dark'" x-cloak><x-icon name="sun" class="w-5 h-5 text-amber-400" /></span>
@@ -45,7 +45,7 @@
             <span class="w-11 h-11 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/20">
                 <x-icon name="plane" class="w-6 h-6" />
             </span>
-            <div class="text-right">
+            <div class="text-start">
                 <div class="text-xl font-black tracking-tight text-base-content">مرکز فرماندهی ایرلاینز</div>
                 <div class="text-xs text-base-content/70">بازی آنلاین استراتژیک هوانوردی و مدیریت فرودگاه</div>
             </div>

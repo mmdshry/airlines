@@ -4,9 +4,12 @@ namespace App\Services\Ai;
 
 use App\Enums\AirlineAirplaneStatusEnum;
 use App\Enums\AtcRequestStatusEnum;
+use App\Enums\FlightModeEnum;
 use App\Enums\FlightStatusEnum;
 use App\Enums\FreightOrderStatusEnum;
+use App\Enums\LeaseStatusEnum;
 use App\Enums\RouteContractStatusEnum;
+use App\Models\AircraftLease;
 use App\Models\Airline;
 use App\Models\AirlineAirplane;
 use App\Models\Airplane;
@@ -139,6 +142,15 @@ final class MatchAiContext
 
     /** @var array<int, array<int, Flight>> flight_schedule_id => recent settled flights (newest first) */
     public array $recentFlightsBySchedule = [];
+
+    /** @var array<int, array<int, Flight>> airline_airplane_id => recent settled flights (newest first) */
+    public array $recentFlightsByAircraft = [];
+
+    /** @var array<int, array<int, AircraftLease>> lessee_airline_id => active leases */
+    public array $activeLeasesByLessee = [];
+
+    /** @var array<int, int> lessee_airline_id => sum of active lease hourly_rate (USD / game-hour) */
+    public array $hourlyLeaseCostByLessee = [];
 
     /** @var Collection<int, Alliance> keyed by alliance id */
     public Collection $alliances;
@@ -327,6 +339,21 @@ final class MatchAiContext
             $this->indexContract($c);
         }
 
+        // 7b. Active Aircraft Leases (loaded BEFORE planes so every AirlineAirplane has activeLease pre-attached -> 0 N+1 queries!)
+        $activeLeases = $match->leases()
+            ->where('status', LeaseStatusEnum::ACTIVE)
+            ->get();
+
+        $activeLeaseByPlaneId = [];
+        foreach ($activeLeases as $lease) {
+            $lesseeId = (int) $lease->lessee_airline_id;
+            $this->activeLeasesByLessee[$lesseeId][] = $lease;
+            $this->hourlyLeaseCostByLessee[$lesseeId] = ($this->hourlyLeaseCostByLessee[$lesseeId] ?? 0) + (int) $lease->hourly_rate;
+            if ($lease->airline_airplane_id) {
+                $activeLeaseByPlaneId[(int) $lease->airline_airplane_id] = $lease;
+            }
+        }
+
         // 8. All operational AirlineAirplanes (loaded before schedules so schedules attach planes with 0 lazy queries!)
         $planes = $match->airlineAirplanes()
             ->with('currentDiversionAirport')
@@ -341,6 +368,7 @@ final class MatchAiContext
             if ($plane->current_match_airport_id && $this->matchAirports->has($plane->current_match_airport_id)) {
                 $plane->setRelation('currentAirport', $this->matchAirports->get($plane->current_match_airport_id));
             }
+            $plane->setRelation('activeLease', $activeLeaseByPlaneId[(int) $plane->id] ?? null);
             $planesById[$plane->id] = $plane;
             $this->fleetByOperator[$plane->operator_airline_id][] = $plane;
             $this->fleetByOwner[$plane->owner_airline_id][] = $plane;
@@ -409,10 +437,11 @@ final class MatchAiContext
         }
 
         $graceCutoff = $now->copy()->subSeconds((int) config('game.airspace.slot_turnaround_grace_seconds', 60));
+        $recentSettledLimit = max(250, $this->activeSchedules->count() * 4);
         $recentSettled = $match->flights()
             ->whereIn('status', [FlightStatusEnum::LANDED, FlightStatusEnum::DIVERTED, FlightStatusEnum::EMERGENCY_LANDED])
             ->orderByDesc('id')
-            ->limit(120)
+            ->limit($recentSettledLimit)
             ->get();
 
         foreach ($recentSettled as $fl) {
@@ -424,6 +453,13 @@ final class MatchAiContext
                 if (count($list) < 6) {
                     $list[] = $fl;
                     $this->recentFlightsBySchedule[$fl->flight_schedule_id] = $list;
+                }
+            }
+            if ($fl->airline_airplane_id) {
+                $acList = $this->recentFlightsByAircraft[$fl->airline_airplane_id] ?? [];
+                if (count($acList) < 6) {
+                    $acList[] = $fl;
+                    $this->recentFlightsByAircraft[$fl->airline_airplane_id] = $acList;
                 }
             }
         }
@@ -521,6 +557,16 @@ final class MatchAiContext
         return $this->fleetByOwner[$airlineId] ?? [];
     }
 
+    public function activeLeaseCountFor(int $airlineId): int
+    {
+        return count($this->activeLeasesByLessee[$airlineId] ?? []);
+    }
+
+    public function hourlyLeaseCostFor(int $airlineId): int
+    {
+        return (int) ($this->hourlyLeaseCostByLessee[$airlineId] ?? 0);
+    }
+
     /** @return array<int, RouteContract> */
     public function activeContractsFor(int $airlineId): array
     {
@@ -585,8 +631,9 @@ final class MatchAiContext
 
     /**
      * O(1) operating permit check using preloaded snapshot data (avoids repeated NOTAM/sanction/contract DB queries).
+     * Enforces strict 2-mode (`passenger_rights` vs `cargo_rights`) separation when `$mode` is supplied.
      */
-    public function hasOperatingPermit(Airline $airline, MatchAirport $airport): bool
+    public function hasOperatingPermit(Airline $airline, MatchAirport $airport, ?FlightModeEnum $mode = null): bool
     {
         if ($this->isAirportUnderNotam($airport->id)) {
             return false;
@@ -603,9 +650,17 @@ final class MatchAiContext
             return true;
         }
         foreach ($this->activeContractsFor($airline->id) as $c) {
-            if ($c->origin_match_airport_id === $airport->id || $c->destination_match_airport_id === $airport->id) {
-                return true;
+            if ($c->origin_match_airport_id !== $airport->id && $c->destination_match_airport_id !== $airport->id) {
+                continue;
             }
+            if ($mode === FlightModeEnum::CARGO && ! $c->allowsCargo()) {
+                continue;
+            }
+            if ($mode === FlightModeEnum::PASSENGER && ! $c->allowsPassenger()) {
+                continue;
+            }
+
+            return true;
         }
 
         return false;
@@ -663,8 +718,49 @@ final class MatchAiContext
         if ($plane->current_match_airport_id && $this->matchAirports->has($plane->current_match_airport_id)) {
             $plane->setRelation('currentAirport', $this->matchAirports->get($plane->current_match_airport_id));
         }
+        if (! $plane->relationLoaded('activeLease')) {
+            $plane->setRelation('activeLease', null);
+        }
         $this->fleetByOperator[$plane->operator_airline_id][] = $plane;
         $this->fleetByOwner[$plane->owner_airline_id][] = $plane;
+    }
+
+    public function removeAircraft(AirlineAirplane $plane): void
+    {
+        $planeId = (int) $plane->id;
+        if (isset($this->fleetByOperator[$plane->operator_airline_id])) {
+            $this->fleetByOperator[$plane->operator_airline_id] = array_values(array_filter(
+                $this->fleetByOperator[$plane->operator_airline_id],
+                static fn (AirlineAirplane $p): bool => (int) $p->id !== $planeId
+            ));
+        }
+        if (isset($this->fleetByOwner[$plane->owner_airline_id])) {
+            $this->fleetByOwner[$plane->owner_airline_id] = array_values(array_filter(
+                $this->fleetByOwner[$plane->owner_airline_id],
+                static fn (AirlineAirplane $p): bool => (int) $p->id !== $planeId
+            ));
+        }
+    }
+
+    public function recordNewLease(AircraftLease $lease): void
+    {
+        $lesseeId = (int) $lease->lessee_airline_id;
+        $this->activeLeasesByLessee[$lesseeId][] = $lease;
+        $this->hourlyLeaseCostByLessee[$lesseeId] = ($this->hourlyLeaseCostByLessee[$lesseeId] ?? 0) + (int) $lease->hourly_rate;
+    }
+
+    public function recordNewSanction(Sanction $sanction): void
+    {
+        $pairKey = self::pairKey((int) $sanction->imposer_airline_id, (int) $sanction->target_airline_id);
+        $this->sanctionPairs[$pairKey] = true;
+        if ($this->allAirlines->has($sanction->imposer_airline_id)) {
+            $sanction->setRelation('imposer', $this->allAirlines->get($sanction->imposer_airline_id));
+        }
+        if ($this->allAirlines->has($sanction->target_airline_id)) {
+            $sanction->setRelation('target', $this->allAirlines->get($sanction->target_airline_id));
+        }
+        $this->sanctionsByImposer[$sanction->imposer_airline_id][] = $sanction;
+        $this->sanctionsByTarget[$sanction->target_airline_id][] = $sanction;
     }
 
     public function recordAirportRefresh(MatchAirport $airport): void

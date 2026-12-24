@@ -29,6 +29,9 @@ class EmergencyDiversionService
 {
     private const KM_TO_NM = 0.539957;
 
+    /** @var array<int, Collection<int, DiversionAirport>> */
+    private static array $diversionAirportsByApp = [];
+
     public function __construct(
         private readonly TcasAndFuelSafetyService $safety,
         private readonly AtcRadioService $atc,
@@ -53,14 +56,9 @@ class EmergencyDiversionService
     {
         $airborne = $match->flights()
             ->with([
-                'airline',
                 'airlineAirplane.airplane',
                 'originAirport.airport',
                 'destinationAirport.airport',
-                'divertedToMatchAirport.airport',
-                'divertedToDiversionAirport',
-                'schedule',
-                'freightOrder',
             ])
             ->where(function ($q): void {
                 $q->whereIn('status', [
@@ -779,6 +777,8 @@ class EmergencyDiversionService
                 'landed_at' => $landedAt,
             ]);
 
+            GameTickEngine::invalidateFlightEvalCache($locked->id);
+
             MatchEvent::create([
                 'game_match_id' => $match->id,
                 'airline_id' => $locked->airline_id,
@@ -1389,7 +1389,12 @@ class EmergencyDiversionService
      */
     private function allDiversionAirports(): Collection
     {
-        return DiversionAirport::all();
+        $appId = spl_object_id(app());
+        if (! isset(self::$diversionAirportsByApp[$appId])) {
+            self::$diversionAirportsByApp = [$appId => DiversionAirport::all()];
+        }
+
+        return self::$diversionAirportsByApp[$appId];
     }
 
     private function surfaceMultiplier(string $surface): float
@@ -1512,9 +1517,7 @@ class EmergencyDiversionService
     private function evaluateLiveState(Flight $flight, ?Carbon $at = null): array
     {
         try {
-            if (method_exists($this->evaluator, 'evaluate')) {
-                return $this->evaluator->evaluate($flight, $at);
-            }
+            return GameTickEngine::evaluateFlightCached($flight, $at);
         } catch (\Throwable) {
         }
 

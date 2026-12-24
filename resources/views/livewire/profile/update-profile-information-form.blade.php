@@ -50,8 +50,8 @@ new class extends Component
 
         $user->sendEmailVerificationNotification();
 
-        Session::flash('status', 'verification-link-sent');
-        $this->dispatch('game-toast', type: 'success', message: 'لینک تأیید ایمیل ارسال شد.');
+        Session::flash('status', 'verification-code-sent');
+        $this->dispatch('game-toast', type: 'success', message: 'کد تأیید ۶رقمی به ایمیل شما ارسال شد.');
     }
 }; ?>
 
@@ -78,15 +78,22 @@ new class extends Component
             <x-input-error :messages="$errors->get('email')" />
 
             @if (auth()->user() instanceof \Illuminate\Contracts\Auth\MustVerifyEmail && ! auth()->user()->hasVerifiedEmail())
-                <div class="mt-3 p-3 rounded-xl bg-base-200 text-xs text-base-content/80 space-y-2">
-                    <p>آدرس ایمیل شما هنوز تأیید نشده است.</p>
-                    <button type="button" wire:click.prevent="sendVerification" class="btn btn-xs btn-outline">
-                        ارسال مجدد لینک تأیید ایمیل
-                    </button>
+                <div class="mt-3 p-3.5 rounded-xl bg-base-200 border border-amber-500/35 text-xs text-base-content/85 space-y-2.5">
+                    <p class="leading-relaxed">
+                        آدرس ایمیل شما هنوز تأیید نشده است. برای دسترسی کامل به مسابقات، کد تأیید ۶رقمی ارسال‌شده به ایمیلتان را وارد کنید.
+                    </p>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <a href="{{ route('verification.notice') }}" wire:navigate class="btn btn-sm btn-warning text-slate-950 font-black min-h-[44px]">
+                            وارد کردن کد تأیید ۶رقمی
+                        </a>
+                        <button type="button" wire:click.prevent="sendVerification" class="btn btn-sm btn-outline min-h-[44px]">
+                            ارسال مجدد کد تأیید ۶رقمی
+                        </button>
+                    </div>
 
-                    @if (session('status') === 'verification-link-sent')
+                    @if (session('status') === 'verification-code-sent' || session('status') === 'verification-link-sent')
                         <p class="font-semibold text-emerald-700 dark:text-emerald-400">
-                            لینک تأیید جدید به ایمیل شما ارسال شد.
+                            کد تأیید ۶رقمی جدید به ایمیل شما ارسال شد.
                         </p>
                     @endif
                 </div>

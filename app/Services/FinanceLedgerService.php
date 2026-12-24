@@ -16,6 +16,11 @@ use App\Models\GameMatch;
 use App\Models\MatchAirport;
 use App\Models\MatchEvent;
 use App\Models\RouteContract;
+use Bavix\Wallet\Services\AtomicServiceInterface;
+use Bavix\Wallet\Services\CastServiceInterface;
+use Bavix\Wallet\Services\PrepareServiceInterface;
+use Bavix\Wallet\Services\TransactionServiceInterface;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -26,6 +31,9 @@ class FinanceLedgerService
 
     /** @var array<int, GameMatch> */
     private static array $leaderboardDirtyMatches = [];
+
+    /** @var array<string, bool> */
+    private static array $knownGraceAirlines = [];
 
     public static function categoryLabelFa(?string $category): string
     {
@@ -383,13 +391,129 @@ class FinanceLedgerService
             return;
         }
 
-        DB::transaction(function () use ($from, $to, $amount, $category, $descriptionFa, $meta): void {
-            $this->chargeOperational($from, $amount, $category, $descriptionFa, array_merge($meta, ['counterparty_airline_id' => $to->id]));
-            $this->deposit($to, $amount, $category, $descriptionFa, array_merge($meta, ['counterparty_airline_id' => $from->id]));
-        });
+        $this->applyBatchEntries([
+            [
+                'airline' => $from,
+                'type' => 'withdraw',
+                'amount' => $amount,
+                'category' => $category,
+                'description_fa' => $descriptionFa,
+                'meta' => array_merge($meta, ['counterparty_airline_id' => $to->id]),
+            ],
+            [
+                'airline' => $to,
+                'type' => 'deposit',
+                'amount' => $amount,
+                'category' => $category,
+                'description_fa' => $descriptionFa,
+                'meta' => array_merge($meta, ['counterparty_airline_id' => $from->id]),
+            ],
+        ]);
     }
 
-    public function calculateAssetEquity(Airline $airline): array
+    /**
+     * Executes multiple itemized operational deposits and withdrawals in a single atomic wallet batch:
+     * preserves every itemized transaction row in the ledger while collapsing N lock/insert/balance-update
+     * roundtrips down to 1 bulk INSERT + 1 balance update per affected airline wallet.
+     *
+     * @param  array<int, array{
+     *     airline: Airline,
+     *     type: 'deposit'|'withdraw',
+     *     amount: int,
+     *     category: string,
+     *     description_fa: string,
+     *     meta?: array<string, mixed>
+     * }>  $entries
+     */
+    public function applyBatchEntries(array $entries): void
+    {
+        $valid = [];
+        /** @var array<int, Airline> $uniqueAirlines */
+        $uniqueAirlines = [];
+        /** @var array<int, bool> $hadWithdraw */
+        $hadWithdraw = [];
+        /** @var array<int, bool> $hadDeposit */
+        $hadDeposit = [];
+
+        foreach ($entries as $entry) {
+            $amount = (int) ($entry['amount'] ?? 0);
+            if ($amount <= 0) {
+                continue;
+            }
+            /** @var Airline $airline */
+            $airline = $entry['airline'];
+            $type = $entry['type'] === 'deposit' ? 'deposit' : 'withdraw';
+
+            if (! isset($uniqueAirlines[$airline->id])) {
+                $airline->loadMissing('wallet');
+                $uniqueAirlines[$airline->id] = $airline;
+            }
+
+            if ($type === 'withdraw') {
+                $hadWithdraw[$airline->id] = true;
+            } else {
+                $hadDeposit[$airline->id] = true;
+            }
+
+            $valid[] = [
+                'airline' => $uniqueAirlines[$airline->id],
+                'type' => $type,
+                'amount' => $amount,
+                'category' => (string) $entry['category'],
+                'description_fa' => (string) $entry['description_fa'],
+                'meta' => is_array($entry['meta'] ?? null) ? $entry['meta'] : [],
+            ];
+        }
+
+        if ($valid === []) {
+            return;
+        }
+
+        $castService = app(CastServiceInterface::class);
+        $prepareService = app(PrepareServiceInterface::class);
+        $transactionService = app(TransactionServiceInterface::class);
+        $atomicService = app(AtomicServiceInterface::class);
+
+        $airlineList = array_values($uniqueAirlines);
+
+        $atomicService->blocks($airlineList, function () use ($valid, $castService, $prepareService, $transactionService): void {
+            $walletsById = [];
+            $dtos = [];
+
+            foreach ($valid as $item) {
+                /** @var Airline $airline */
+                $airline = $item['airline'];
+                $wallet = $castService->getWallet($airline);
+                $walletsById[$wallet->getKey()] = $airline;
+
+                $meta = array_merge([
+                    'category' => $item['category'],
+                    'description_fa' => $item['description_fa'],
+                    'match_id' => $airline->game_match_id,
+                ], $item['meta']);
+
+                $dtos[] = $item['type'] === 'deposit'
+                    ? $prepareService->deposit($airline, (string) $item['amount'], $meta, true)
+                    : $prepareService->withdraw($airline, (string) $item['amount'], $meta, true);
+            }
+
+            $transactionService->apply($walletsById, $dtos);
+        });
+
+        foreach ($uniqueAirlines as $airlineId => $airline) {
+            if (! empty($hadWithdraw[$airlineId])) {
+                $this->evaluateBankruptcyShield($airline);
+            }
+            if (! empty($hadDeposit[$airlineId])) {
+                $this->checkGraceRecovery($airline);
+            }
+        }
+    }
+
+    /**
+     * @param  Collection<int, AircraftLease>|null  $preloadedActiveLesseeLeases
+     */
+    public function calculateAssetEquity(Airline $airline, ?Collection $preloadedActiveLesseeLeases = null): array
     {
         $airline->loadMissing(['ownedAirplanes.airplane', 'homeAirport', 'wallet']);
 
@@ -400,18 +524,36 @@ class FinanceLedgerService
             }
         }
 
+        $activeLesseeLeases = $preloadedActiveLesseeLeases ?? AircraftLease::with('airlineAirplane')
+            ->where('game_match_id', $airline->game_match_id)
+            ->where('lessee_airline_id', $airline->id)
+            ->where('status', LeaseStatusEnum::ACTIVE)
+            ->where('deposit_amount', '>', 0)
+            ->get();
+
+        $leaseDepositValue = 0;
+        foreach ($activeLesseeLeases as $lease) {
+            $leasedPlane = $lease->airlineAirplane;
+            if (! $leasedPlane || $leasedPlane->status === AirlineAirplaneStatusEnum::CRASHED) {
+                continue;
+            }
+            $condRatio = max(0.0, min(1.0, ((float) $leasedPlane->condition) / 100.0));
+            $leaseDepositValue += (int) round(((int) $lease->deposit_amount) * $condRatio);
+        }
+
         $airportInvested = (int) ($airline->homeAirport?->total_upgrade_invested ?? 0);
-        $airportValue = (int) round($airportInvested * 0.85);
+        $airportValue = (int) round($airportInvested * 0.95);
         $cash = $airline->relationLoaded('wallet') && $airline->wallet !== null
             ? (int) $airline->wallet->balanceInt
             : (int) $airline->balanceInt;
         $loan = (int) $airline->loan_balance;
-        $netWorth = $cash + $fleetValue + $airportValue - $loan;
+        $netWorth = $cash + $fleetValue + $airportValue + $leaseDepositValue - $loan;
 
         return [
             'cash' => $cash,
             'fleet_value' => $fleetValue,
             'airport_value' => $airportValue,
+            'lease_deposit_value' => $leaseDepositValue,
             'loan_balance' => $loan,
             'net_worth' => $netWorth,
         ];
@@ -463,15 +605,24 @@ class FinanceLedgerService
             ->get()
             ->keyBy('id');
 
+        $activeLesseeLeasesByAirline = AircraftLease::with('airlineAirplane')
+            ->where('game_match_id', $match->id)
+            ->where('status', LeaseStatusEnum::ACTIVE)
+            ->whereNotNull('lessee_airline_id')
+            ->where('deposit_amount', '>', 0)
+            ->get()
+            ->groupBy('lessee_airline_id');
+
         $scores = [];
 
         foreach ($airlines as $airline) {
-            $eq = $this->calculateAssetEquity($airline);
+            $eq = $this->calculateAssetEquity($airline, $activeLesseeLeasesByAirline->get($airline->id, collect()));
             $scores[$airline->id] = $eq['net_worth'];
         }
 
         arsort($scores);
         $rank = 1;
+        $dirty = [];
         foreach ($scores as $airlineId => $netWorth) {
             /** @var Airline|null $airline */
             $airline = $airlines->get($airlineId);
@@ -481,11 +632,35 @@ class FinanceLedgerService
                 continue;
             }
 
-            Airline::where('id', $airlineId)->update([
-                'net_worth_cached' => $netWorth,
-                'rank_cached' => $rank,
-            ]);
+            $dirty[(int) $airlineId] = ['net_worth' => $netWorth, 'rank' => $rank];
             $rank++;
+        }
+
+        if ($dirty !== []) {
+            $nwCases = [];
+            $rankCases = [];
+            $bindings = [];
+            $rankBindings = [];
+            $ids = [];
+
+            foreach ($dirty as $id => $vals) {
+                $nwCases[] = 'WHEN ? THEN ?';
+                $bindings[] = $id;
+                $bindings[] = $vals['net_worth'];
+
+                $rankCases[] = 'WHEN ? THEN ?';
+                $rankBindings[] = $id;
+                $rankBindings[] = $vals['rank'];
+
+                $ids[] = $id;
+            }
+
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $sql = 'UPDATE airlines SET net_worth_cached = CASE id '.implode(' ', $nwCases).' END, '
+                .'rank_cached = CASE id '.implode(' ', $rankCases).' END, '
+                .'updated_at = ? WHERE id IN ('.$placeholders.')';
+
+            DB::update($sql, array_merge($bindings, $rankBindings, [now()->toDateTimeString()], $ids));
         }
     }
 
@@ -559,6 +734,11 @@ class FinanceLedgerService
 
     public function evaluateBankruptcyShield(Airline $airline): void
     {
+        $airline->loadMissing('wallet');
+        if ($airline->balanceInt >= 0) {
+            return;
+        }
+
         $airline->refresh();
         if ($airline->balanceInt < 0 && ! $airline->is_bankrupt_grace) {
             $graceGameHours = (int) config('game.finance.grace_period_game_hours', 24);
@@ -569,6 +749,8 @@ class FinanceLedgerService
                 'is_bankrupt_grace' => true,
                 'grace_ends_at' => now()->addSeconds($graceRealSecs),
             ]);
+
+            self::$knownGraceAirlines[$this->graceCacheKey($airline->id)] = true;
 
             MatchEvent::create([
                 'game_match_id' => $airline->game_match_id,
@@ -638,9 +820,20 @@ class FinanceLedgerService
 
     private function checkGraceRecovery(Airline $airline): void
     {
+        $graceKey = $this->graceCacheKey($airline->id);
+        if (! $airline->is_bankrupt_grace && ! isset(self::$knownGraceAirlines[$graceKey])) {
+            return;
+        }
+
         $airline->refresh();
         if ($airline->is_bankrupt_grace && $airline->balanceInt >= 0) {
             $airline->update(['is_bankrupt_grace' => false, 'grace_ends_at' => null]);
+            unset(self::$knownGraceAirlines[$graceKey]);
         }
+    }
+
+    private function graceCacheKey(int $airlineId): string
+    {
+        return spl_object_id(app()).':'.$airlineId;
     }
 }

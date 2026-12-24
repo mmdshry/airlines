@@ -76,8 +76,8 @@
                 </div>
 
                 <div class="pt-2 border-t border-base-300 flex items-center justify-between text-xs">
-                    <span class="text-base-content/65">ارزش خالص نهایی</span>
-                    <strong class="text-lg font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr">${{ number_format($row->net_worth_cached) }}</strong>
+                    <span class="text-base-content/70">ارزش خالص نهایی</span>
+                    <strong class="text-lg font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($row->net_worth_cached) }}</bdi></strong>
                 </div>
             </div>
         @endforeach
@@ -102,7 +102,7 @@
                         </div>
                     </div>
                 @else
-                    <div class="text-base-content/55">—</div>
+                    <div class="text-base-content/70">—</div>
                 @endif
             </div>
         @endforeach
@@ -118,7 +118,59 @@
                 <span class="badge badge-info badge-sm font-bold">ثبت‌شده در آمار اختصاصی تک‌نفره (بدون تغییر در ELO آنلاین)</span>
             @endif
         </div>
-        <div class="table-wrapper" tabindex="0" role="region" aria-label="نتایج نهایی مسابقه">
+
+        <!-- Mobile Bento Cards -->
+        <div class="md:hidden space-y-2.5">
+            @foreach($standings as $row)
+                <div class="p-3.5 rounded-xl border text-xs space-y-2.5 {{ $row->id === $airline->id ? 'bg-amber-500/10 border-amber-500/45' : 'bg-base-200/70 border-base-300' }}">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="badge badge-sm shrink-0 tabular-nums-ltr {{ $row->rank_cached === 1 ? 'badge-warning text-slate-950 font-black' : 'badge-neutral' }}"><bdi dir="ltr">#{{ $row->rank_cached }}</bdi></span>
+                            <img src="{{ $row->logo_url }}" class="w-8 h-8 object-contain bg-white rounded-lg border border-base-300 p-0.5 shrink-0" alt="{{ $row->name }}" />
+                            <div class="min-w-0">
+                                <div class="font-black text-sm text-base-content truncate flex items-center gap-1.5 flex-wrap">
+                                    <span>{{ $row->name }}</span>
+                                    <x-ai-badge :airline="$row" compact />
+                                </div>
+                                <div class="text-[11px] text-base-content/70 truncate">{{ $row->user->name }}</div>
+                            </div>
+                        </div>
+                        <div class="text-end shrink-0">
+                            <div class="font-black text-sm text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($row->net_worth_cached) }}</bdi></div>
+                            <div class="text-[10px] text-base-content/70">Net Worth</div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-1.5 bg-base-100 rounded-lg p-2 border border-base-300/60 text-center">
+                        <div>
+                            <div class="text-[10px] text-base-content/70">فرودگاه</div>
+                            <div class="font-bold truncate">
+                                <bdi dir="ltr" class="tabular-nums-ltr">{{ $row->homeAirport?->airport?->iata_code }}</bdi>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-base-content/70">ناوگان</div>
+                            <div class="font-bold tabular-nums-ltr">{{ $row->operated_airplanes_count }} فروند</div>
+                        </div>
+                        <div>
+                            <div class="text-[10px] text-base-content/70">ELO</div>
+                            <div class="font-black tabular-nums-ltr">
+                                @if($row->elo_delta !== null)
+                                    <bdi dir="ltr" class="{{ $row->elo_delta >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400' }}">
+                                        {{ $row->elo_after ?? $row->user->elo_rating }} ({{ $row->elo_delta >= 0 ? '+' : '' }}{{ $row->elo_delta }})
+                                    </bdi>
+                                @else
+                                    <bdi dir="ltr">{{ $row->user->elo_rating }}</bdi>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            @endforeach
+        </div>
+
+        <!-- Desktop Table -->
+        <div class="hidden md:block table-wrapper" tabindex="0" role="region" aria-label="نتایج نهایی مسابقه">
             <table class="table table-sm w-full text-xs">
                 <thead class="bg-base-200">
                     <tr>
@@ -134,7 +186,7 @@
                 <tbody>
                     @foreach($standings as $row)
                         <tr class="{{ $row->id === $airline->id ? 'bg-amber-500/10 font-bold' : '' }}">
-                            <td><span class="badge badge-sm {{ $row->rank_cached === 1 ? 'badge-warning text-slate-950 font-black' : 'badge-ghost' }}">#{{ $row->rank_cached }}</span></td>
+                            <td><span class="badge badge-sm tabular-nums-ltr {{ $row->rank_cached === 1 ? 'badge-warning text-slate-950 font-black' : 'badge-ghost' }}"><bdi dir="ltr">#{{ $row->rank_cached }}</bdi></span></td>
                             <td>
                                 <div class="flex items-center gap-2">
                                     <img src="{{ $row->logo_url }}" class="w-7 h-7 object-contain bg-white rounded border border-base-300 p-0.5 shrink-0" alt="{{ $row->name }}" />
@@ -143,27 +195,27 @@
                                             <span>{{ $row->name }}</span>
                                             <x-ai-badge :airline="$row" />
                                         </div>
-                                        <div class="text-[10px] text-base-content/60">{{ $row->user->name }}</div>
+                                        <div class="text-[10px] text-base-content/70">{{ $row->user->name }}</div>
                                     </div>
                                 </div>
                             </td>
-                            <td>{{ $row->homeAirport?->airport?->city_fa }} (<span class="tabular-nums-ltr">{{ $row->homeAirport?->airport?->iata_code }}</span>)</td>
+                            <td>{{ $row->homeAirport?->airport?->city_fa }} (<bdi dir="ltr" class="tabular-nums-ltr">{{ $row->homeAirport?->airport?->iata_code }}</bdi>)</td>
                             <td class="tabular-nums-ltr">{{ $row->operated_airplanes_count }} فروند</td>
-                            <td class="font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr">${{ number_format($row->net_worth_cached) }}</td>
+                            <td class="font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($row->net_worth_cached) }}</bdi></td>
                             <td class="tabular-nums-ltr">
                                 @if($row->elo_before !== null && $row->elo_after !== null)
-                                    {{ $row->elo_before }} → <strong>{{ $row->elo_after }}</strong>
+                                    <bdi dir="ltr">{{ $row->elo_before }} → <strong>{{ $row->elo_after }}</strong></bdi>
                                 @else
-                                    {{ $row->user->elo_rating }}
+                                    <bdi dir="ltr">{{ $row->user->elo_rating }}</bdi>
                                 @endif
                             </td>
                             <td>
                                 @if($row->elo_delta !== null)
                                     <span class="font-black tabular-nums-ltr {{ $row->elo_delta >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400' }}">
-                                        {{ $row->elo_delta >= 0 ? '+' : '' }}{{ $row->elo_delta }}
+                                        <bdi dir="ltr">{{ $row->elo_delta >= 0 ? '+' : '' }}{{ $row->elo_delta }}</bdi>
                                     </span>
                                 @else
-                                    —
+                                    <span class="text-base-content/70">—</span>
                                 @endif
                             </td>
                         </tr>

@@ -83,7 +83,7 @@ class RadarSnapshotService
             ->get();
 
         $recentArrivals = $match->flights()
-            ->with(['airline', 'originAirport.airport', 'destinationAirport.airport', 'divertedToMatchAirport.airport'])
+            ->with(['airline', 'originAirport.airport', 'destinationAirport.airport', 'divertedToMatchAirport.airport', 'divertedToDiversionAirport'])
             ->whereIn('status', [
                 FlightStatusEnum::LANDED,
                 FlightStatusEnum::RETURNED,
@@ -94,6 +94,46 @@ class RadarSnapshotService
             ->latest('landed_at')
             ->limit(40)
             ->get();
+
+        // Batch-resolve DiversionAirport origin records for recovery FERRY flights departing one of the 77 alternate airfields
+        $ferryDiversionOriginIatas = [];
+        foreach ($activeFlights->concat($recentArrivals) as $fl) {
+            if ($fl->flight_type !== FlightTypeEnum::FERRY || ! is_array($fl->trajectory_json)) {
+                continue;
+            }
+            $trajOrigIata = strtoupper((string) ($fl->trajectory_json['origin_iata'] ?? ''));
+            $hubOrigIata = strtoupper((string) ($fl->originAirport?->airport?->iata_code ?? ''));
+            if ($trajOrigIata === '' || $trajOrigIata === $hubOrigIata) {
+                continue;
+            }
+            if ($fl->divertedToDiversionAirport
+                && strtoupper((string) $fl->divertedToDiversionAirport->iata_code) === $trajOrigIata) {
+                continue;
+            }
+            $ferryDiversionOriginIatas[$trajOrigIata] = true;
+        }
+        $ferryDiversionOriginsByIata = empty($ferryDiversionOriginIatas)
+            ? collect()
+            : DiversionAirport::whereIn('iata_code', array_keys($ferryDiversionOriginIatas))
+                ->get()
+                ->keyBy(static fn (DiversionAirport $d): string => strtoupper((string) $d->iata_code));
+
+        $resolveFerryDiversionOrigin = static function (Flight $f) use ($ferryDiversionOriginsByIata): ?DiversionAirport {
+            if ($f->flight_type !== FlightTypeEnum::FERRY || ! is_array($f->trajectory_json)) {
+                return null;
+            }
+            $trajOrigIata = strtoupper((string) ($f->trajectory_json['origin_iata'] ?? ''));
+            $hubOrigIata = strtoupper((string) ($f->originAirport?->airport?->iata_code ?? ''));
+            if ($trajOrigIata === '' || $trajOrigIata === $hubOrigIata) {
+                return null;
+            }
+            if ($f->divertedToDiversionAirport
+                && strtoupper((string) $f->divertedToDiversionAirport->iata_code) === $trajOrigIata) {
+                return $f->divertedToDiversionAirport;
+            }
+
+            return $ferryDiversionOriginsByIata->get($trajOrigIata);
+        };
 
         // Separate Crimson personal Sanctions vs Amber match-wide NOTAMs
         $rawSanctionZones = $this->airspace->activeSanctionZonesForAirline($match, $viewerAirline);
@@ -290,7 +330,7 @@ class RadarSnapshotService
             ->values()
             ->all();
 
-        $airportPayload = $airports->map(function (MatchAirport $ma) use ($activeFlights, $recentArrivals, $viewerAirline, $sanctioningAirportIds, $notamByAirportId, $hubMetars, $includeStatic): array {
+        $airportPayload = $airports->map(function (MatchAirport $ma) use ($activeFlights, $recentArrivals, $viewerAirline, $sanctioningAirportIds, $notamByAirportId, $hubMetars, $includeStatic, $resolveFerryDiversionOrigin): array {
             $ap = $ma->airport;
             $iata = strtoupper((string) $ap->iata_code);
             $liveSlots = $this->flightOps->liveOperationalSlotStats($ma);
@@ -301,6 +341,7 @@ class RadarSnapshotService
             $departures = $activeFlights
                 ->where('origin_match_airport_id', $ma->id)
                 ->whereNotIn('status', [FlightStatusEnum::RETURNING, FlightStatusEnum::OFFBOARDING])
+                ->reject(fn (Flight $f): bool => $resolveFerryDiversionOrigin($f) !== null)
                 ->take(8)
                 ->map(fn (Flight $f) => [
                     'flight_id' => $f->id,
@@ -337,17 +378,21 @@ class RadarSnapshotService
                     return $f->destination_match_airport_id === $ma->id;
                 }))
                 ->take(8)
-                ->map(fn (Flight $f) => [
-                    'flight_id' => $f->id,
-                    'flight_number' => $f->flight_number,
-                    'airline' => $f->airline->name,
-                    'flight_mode' => $f->flight_mode?->value ?? ($f->isCargo() ? 'cargo' : 'passenger'),
-                    'from_iata' => $f->originAirport->airport->iata_code,
-                    'from_city' => $f->originAirport->airport->city_fa,
-                    'status_fa' => $f->status->labelFa(),
-                    'status' => $f->status->value,
-                    'time_iso' => $f->landed_at->toIso8601String(),
-                ])->values()->all();
+                ->map(function (Flight $f) use ($resolveFerryDiversionOrigin): array {
+                    $divOrig = $resolveFerryDiversionOrigin($f);
+
+                    return [
+                        'flight_id' => $f->id,
+                        'flight_number' => $f->flight_number,
+                        'airline' => $f->airline->name,
+                        'flight_mode' => $f->flight_mode?->value ?? ($f->isCargo() ? 'cargo' : 'passenger'),
+                        'from_iata' => $divOrig?->iata_code ?? $f->originAirport->airport->iata_code,
+                        'from_city' => $divOrig?->city_fa ?? $f->originAirport->airport->city_fa,
+                        'status_fa' => $f->status->labelFa(),
+                        'status' => $f->status->value,
+                        'time_iso' => $f->landed_at->toIso8601String(),
+                    ];
+                })->values()->all();
 
             return [
                 'id' => $ma->id,
@@ -410,7 +455,7 @@ class RadarSnapshotService
             }
         }
 
-        $flightsPayload = $activeFlights->map(function (Flight $f) use ($viewerAirline, $now, $match, $hubMetars, $divMetars, $activeStorms, $pendingTypesByFlight, $knownFlightVersions): array {
+        $flightsPayload = $activeFlights->map(function (Flight $f) use ($viewerAirline, $now, $match, $hubMetars, $divMetars, $activeStorms, $pendingTypesByFlight, $knownFlightVersions, $resolveFerryDiversionOrigin): array {
             $orig = $f->originAirport->airport;
             $dest = $f->destinationAirport->airport;
             $plane = $f->airlineAirplane->airplane;
@@ -418,6 +463,7 @@ class RadarSnapshotService
             $isDiverting = $f->status === FlightStatusEnum::DIVERTING;
             $isHolding = $f->isHolding();
             $isFerry = $f->flight_type === FlightTypeEnum::FERRY;
+            $ferryDivOrigin = $resolveFerryDiversionOrigin($f);
 
             $tier = 'rival';
             if ($isReturning || $isDiverting || $f->hasActiveEmergency()) {
@@ -444,18 +490,39 @@ class RadarSnapshotService
             $minCruiseAltFt = ((int) ($plane->cruise_altitude_ft ?: 41000)) <= 12500 ? 5000 : 9000;
             $assignedCruiseAlt = (int) ($f->cleared_cruise_alt_ft ?: $f->assigned_cruise_alt_ft ?: $plane->cruise_altitude_ft);
 
-            $divertedToIata = $f->divertedToDiversionAirport?->iata_code
-                ?? $f->divertedToMatchAirport?->airport?->iata_code;
-            $divertedToNameFa = $f->divertedToDiversionAirport?->city_fa
-                ?? $f->divertedToMatchAirport?->airport?->city_fa;
+            $isRecoveryFerryFromDiversion = $ferryDivOrigin !== null && ! $isDiverting;
+            $divertedToIata = $isRecoveryFerryFromDiversion
+                ? null
+                : ($f->divertedToDiversionAirport?->iata_code
+                    ?? $f->divertedToMatchAirport?->airport?->iata_code);
+            $divertedToNameFa = $isRecoveryFerryFromDiversion
+                ? null
+                : ($f->divertedToDiversionAirport?->city_fa
+                    ?? $f->divertedToMatchAirport?->airport?->city_fa);
 
-            $origIata = strtoupper((string) $orig->iata_code);
+            $originPayload = $ferryDivOrigin !== null
+                ? [
+                    'iata' => $ferryDivOrigin->iata_code,
+                    'city_fa' => $ferryDivOrigin->city_fa,
+                    'lat' => (float) $ferryDivOrigin->latitude,
+                    'lng' => (float) $ferryDivOrigin->longitude,
+                ]
+                : [
+                    'iata' => $orig->iata_code,
+                    'city_fa' => $orig->city_fa,
+                    'lat' => (float) $orig->latitude,
+                    'lng' => (float) $orig->longitude,
+                ];
+
+            $origIata = strtoupper((string) $originPayload['iata']);
             $destIata = strtoupper((string) $dest->iata_code);
             $effectiveDestIata = $isReturning
                 ? $origIata
                 : ($isDiverting && $divertedToIata ? strtoupper((string) $divertedToIata) : $destIata);
 
-            $originMetar = $hubMetars[$origIata] ?? null;
+            $originMetar = $ferryDivOrigin !== null
+                ? ($divMetars[$origIata] ?? $hubMetars[$origIata] ?? null)
+                : ($hubMetars[$origIata] ?? null);
             $destMetar = $divMetars[$effectiveDestIata] ?? $hubMetars[$effectiveDestIata] ?? null;
 
             $isStormAhead = false;
@@ -588,19 +655,14 @@ class RadarSnapshotService
                 'trajectory_end_ms' => $trajEndMs,
                 'trajectory_unchanged' => $trajectoryUnchanged,
                 'duration_sec' => max(30, $f->duration_game_minutes),
-                'origin' => [
-                    'iata' => $orig->iata_code,
-                    'city_fa' => $orig->city_fa,
-                    'lat' => (float) $orig->latitude,
-                    'lng' => (float) $orig->longitude,
-                ],
+                'origin' => $originPayload,
                 'destination' => [
                     'iata' => $dest->iata_code,
                     'city_fa' => $dest->city_fa,
                     'lat' => (float) $dest->latitude,
                     'lng' => (float) $dest->longitude,
                 ],
-                'bearing' => round($this->geo->bearingDegrees($orig, $dest), 1),
+                'bearing' => round($this->geo->bearingFromCoords($originPayload['lat'], $originPayload['lng'], (float) $dest->latitude, (float) $dest->longitude), 1),
                 'taxi_out_at_ms' => $f->taxi_out_at?->getTimestampMs(),
                 'departed_at_ms' => $f->departed_at->getTimestampMs(),
                 'airborne_at_ms' => $f->airborne_at?->getTimestampMs(),

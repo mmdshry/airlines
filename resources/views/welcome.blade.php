@@ -40,9 +40,6 @@
                 <button
                     type="button"
                     onclick="window.toggleAviationTheme()"
-                    x-data="{ theme: 'dark', sync() { this.theme = document.documentElement.dataset.theme === 'corporate' ? 'light' : 'dark'; } }"
-                    x-init="sync()"
-                    @aviation-theme-changed.window="sync()"
                     class="btn btn-ghost btn-sm btn-circle min-h-[44px] min-w-[44px]"
                     aria-label="تغییر تم تاریک و روشن"
                 >
@@ -51,10 +48,10 @@
                 </button>
 
                 @auth
-                    <a href="{{ route('matches.index') }}" class="btn btn-warning btn-sm sm:btn-md min-h-[44px] text-slate-950 font-black">ورود به لابی</a>
+                    <a href="{{ route('matches.index') }}" class="btn btn-warning btn-sm sm:btn-md min-h-[44px] px-4 text-slate-950 font-black">ورود به لابی</a>
                 @else
-                    <a href="{{ route('login') }}" class="btn btn-ghost btn-sm sm:btn-md min-h-[44px] font-bold">ورود</a>
-                    <a href="{{ route('register') }}" class="btn btn-warning btn-sm sm:btn-md min-h-[44px] text-slate-950 font-black">ثبت‌نام رایگان</a>
+                    <a href="{{ route('login') }}" class="btn btn-ghost btn-sm sm:btn-md min-h-[44px] px-3.5 font-bold">ورود</a>
+                    <a href="{{ route('register') }}" class="btn btn-warning btn-sm sm:btn-md min-h-[44px] px-4 text-slate-950 font-black">ثبت‌نام رایگان</a>
                 @endauth
             </div>
         </header>
@@ -91,17 +88,17 @@
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-5 border-t border-base-300 max-w-xl">
-                        <div class="p-3 rounded-xl bg-base-100 border border-base-300">
+                        <div class="flex sm:flex-col items-center sm:items-start justify-between gap-2 p-3.5 rounded-xl bg-base-100 border border-base-300">
                             <div class="text-2xl font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr">136</div>
-                            <div class="text-xs text-base-content/75 mt-0.5">مدل واقعی هواپیما تا کنکورد</div>
+                            <div class="text-xs text-base-content/75 text-end sm:text-start">مدل واقعی هواپیما تا کنکورد</div>
                         </div>
-                        <div class="p-3 rounded-xl bg-base-100 border border-base-300">
+                        <div class="flex sm:flex-col items-center sm:items-start justify-between gap-2 p-3.5 rounded-xl bg-base-100 border border-base-300">
                             <div class="text-2xl font-black text-sky-700 dark:text-cyan-400 tabular-nums-ltr">5</div>
-                            <div class="text-xs text-base-content/75 mt-0.5">مسیر استراتژیک پیروزی</div>
+                            <div class="text-xs text-base-content/75 text-end sm:text-start">مسیر استراتژیک پیروزی</div>
                         </div>
-                        <div class="p-3 rounded-xl bg-base-100 border border-base-300">
-                            <div class="text-2xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums-ltr">60x</div>
-                            <div class="text-xs text-base-content/75 mt-0.5">سرعت زمان (۱ دقیقه = ۱ ساعت)</div>
+                        <div class="flex sm:flex-col items-center sm:items-start justify-between gap-2 p-3.5 rounded-xl bg-base-100 border border-base-300">
+                            <div class="text-2xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums-ltr">240x</div>
+                            <div class="text-xs text-base-content/75 text-end sm:text-start">سرعت شبیه‌سازی (<bdi dir="ltr">1x</bdi> واقعی تا <bdi dir="ltr">240x</bdi>)</div>
                         </div>
                     </div>
                 </div>
@@ -109,12 +106,12 @@
                 <!-- 5 Chess Paths Preview Card -->
                 <div class="lg:col-span-5">
                     <div class="rounded-2xl bg-base-100 border border-base-300 p-5 sm:p-6 shadow-xl space-y-4">
-                        <div class="flex items-center justify-between border-b border-base-300 pb-3">
+                        <div class="flex items-center justify-between gap-2 border-b border-base-300 pb-3">
                             <span class="font-black text-base-content flex items-center gap-2">
                                 <x-icon name="trophy" class="w-5 h-5 text-amber-700 dark:text-amber-400" />
                                 ۵ استراتژی پیروزی
                             </span>
-                            <span class="badge badge-warning badge-sm text-slate-950 font-black">Net Worth برنده</span>
+                            <span class="badge badge-warning badge-sm text-slate-950 font-black">برنده: <bdi dir="ltr">Net Worth</bdi></span>
                         </div>
                         <div class="space-y-2.5 text-sm">
                             <div class="p-3 rounded-xl bg-base-200/80 border border-base-300">

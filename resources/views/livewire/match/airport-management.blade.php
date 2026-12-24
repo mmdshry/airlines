@@ -9,48 +9,48 @@
                     <h1 class="text-lg sm:text-xl font-black text-base-content">{{ $home->airport->name_fa }} ({{ $home->airport->country_fa }})</h1>
                 </div>
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/75">
-                    <span>طول فیزیکی باند: <strong class="text-amber-700 dark:text-amber-400 tabular-nums-ltr">{{ number_format($home->runwayLengthM()) }} متر</strong></span>
-                    <span>• باند فعال: <strong class="tabular-nums-ltr">RWY {{ $home->active_runway_id ?: ($metar['active_runway_id'] ?? '—') }}</strong></span>
-                    <span>• سیستم ناوبری: <strong class="text-sky-700 dark:text-cyan-400 tabular-nums-ltr">ILS {{ $home->ilsCategory() }}</strong> (حداقل دید {{ number_format($home->minVisibilityMeters()) }}m)</span>
-                    <span>• ارتفاع از دریا: <strong class="tabular-nums-ltr">{{ number_format((int) $home->airport->elevation_ft) }} ft</strong></span>
+                    <span>طول فیزیکی باند: <strong class="text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr">{{ number_format($home->runwayLengthM()) }}</bdi> متر</strong></span>
+                    <span>• باند فعال: <strong class="tabular-nums-ltr"><bdi dir="ltr">RWY {{ $home->active_runway_id ?: ($metar['active_runway_id'] ?? '—') }}</bdi></strong></span>
+                    <span>• سیستم ناوبری: <strong class="text-sky-700 dark:text-cyan-400 tabular-nums-ltr"><bdi dir="ltr">ILS {{ str_replace('_', ' ', $home->ilsCategory()) }}</bdi></strong> (حداقل دید <bdi dir="ltr" class="tabular-nums-ltr">{{ number_format($home->minVisibilityMeters()) }}m</bdi>)</span>
+                    <span>• ارتفاع از دریا: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ number_format((int) $home->airport->elevation_ft) }} ft</bdi></strong></span>
                 </div>
             </div>
 
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs shrink-0">
                 <div class="text-center bg-base-200 px-3 py-2 rounded-xl border border-base-300/60">
-                    <div class="text-[10.5px] text-base-content/65">موجودی نقد</div>
-                    <div class="font-black text-sm tabular-nums-ltr {{ $cashBalance < 0 ? 'text-red-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400' }}">${{ number_format($cashBalance) }}</div>
+                    <div class="text-[10.5px] text-base-content/70">موجودی نقد</div>
+                    <div class="font-black text-sm tabular-nums-ltr {{ $cashBalance < 0 ? 'text-red-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400' }}"><bdi dir="ltr">{{ $cashBalance < 0 ? '-$' . number_format(abs($cashBalance)) : '$' . number_format($cashBalance) }}</bdi></div>
                 </div>
                 <div class="text-center bg-base-200 px-3 py-2 rounded-xl border border-base-300/60">
-                    <div class="text-[10.5px] text-base-content/65">اسلات مسافری</div>
-                    <div class="font-black text-sm text-sky-700 dark:text-cyan-400 tabular-nums-ltr">{{ $home->used_pax_slots }} / {{ $home->pax_slots }}</div>
+                    <div class="text-[10.5px] text-base-content/70">اسلات مسافری</div>
+                    <div class="font-black text-sm text-sky-700 dark:text-cyan-400 tabular-nums-ltr"><bdi dir="ltr">{{ $home->used_pax_slots }} / {{ $home->pax_slots }}</bdi></div>
                 </div>
                 <div class="text-center bg-base-200 px-3 py-2 rounded-xl border border-base-300/60">
-                    <div class="text-[10.5px] text-base-content/65">اسلات باری</div>
-                    <div class="font-black text-sm text-orange-700 dark:text-orange-400 tabular-nums-ltr">{{ $home->used_cargo_slots }} / {{ $home->cargo_slots }}</div>
+                    <div class="text-[10.5px] text-base-content/70">اسلات باری</div>
+                    <div class="font-black text-sm text-orange-700 dark:text-orange-400 tabular-nums-ltr"><bdi dir="ltr">{{ $home->used_cargo_slots }} / {{ $home->cargo_slots }}</bdi></div>
                 </div>
                 <div class="text-center bg-base-200 px-3 py-2 rounded-xl border border-base-300/60">
-                    <div class="text-[10.5px] text-base-content/65">درآمد فرودگاهی</div>
-                    <div class="font-black text-sm text-emerald-700 dark:text-emerald-400 tabular-nums-ltr">${{ number_format($totalHubRevenue) }}</div>
+                    <div class="text-[10.5px] text-base-content/70">درآمد فرودگاهی</div>
+                    <div class="font-black text-sm text-emerald-700 dark:text-emerald-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($totalHubRevenue) }}</bdi></div>
                 </div>
             </div>
         </div>
 
-        <!-- Live Airport METAR Telemetry Strip -->
+        <!-- Live Airport METAR Telemetry Strip (Harmonized for Light & Dark Themes) -->
         @if(! empty($metar))
-            <div class="rounded-xl bg-slate-900/95 text-slate-100 border border-slate-700 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
+            <div class="rounded-xl bg-slate-100/95 text-slate-800 border border-slate-300 dark:bg-slate-900/95 dark:text-slate-100 dark:border-slate-700 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
                 <div class="flex items-center gap-2 flex-wrap">
                     <span class="badge badge-sm font-black {{ ! empty($metar['is_storm']) ? 'badge-error animate-pulse' : (($metar['surface'] ?? 'DRY') === 'DRY' ? 'badge-success' : 'badge-warning text-slate-950') }}">
-                        METAR • {{ $metar['phenomenon'] ?? 'CAVOK' }}
+                        <bdi dir="ltr">METAR • {{ $metar['phenomenon'] ?? 'CAVOK' }}</bdi>
                     </span>
-                    <span class="tabular-nums-ltr">باد: <strong>{{ str_pad((string) ($metar['wind_dir_deg'] ?? 0), 3, '0', STR_PAD_LEFT) }}° / {{ $metar['wind_kts'] ?? 0 }}kt</strong>{{ ! empty($metar['gust_kts']) ? ' G' . $metar['gust_kts'] . 'kt' : '' }}</span>
-                    <span class="tabular-nums-ltr">• سطح باند: <strong>{{ $metar['surface'] ?? 'DRY' }}</strong></span>
-                    <span class="tabular-nums-ltr">• دید: <strong>{{ number_format((int) ($metar['visibility_m'] ?? 10000)) }}m</strong></span>
-                    <span class="tabular-nums-ltr">• فشار: <strong>QNH {{ $metar['qnh_hpa'] ?? 1013 }} hPa</strong></span>
-                    <span class="tabular-nums-ltr">• دما: <strong>{{ $metar['temp_c'] ?? 18 }}°C</strong></span>
+                    <span>باد: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ str_pad((string) ($metar['wind_dir_deg'] ?? 0), 3, '0', STR_PAD_LEFT) }}° / {{ $metar['wind_kts'] ?? 0 }}kt{{ ! empty($metar['gust_kts']) ? ' G' . $metar['gust_kts'] . 'kt' : '' }}</bdi></strong></span>
+                    <span>• سطح باند: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ $metar['surface'] ?? 'DRY' }}</bdi></strong></span>
+                    <span>• دید: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ number_format((int) ($metar['visibility_m'] ?? 10000)) }}m</bdi></strong></span>
+                    <span>• فشار: <strong class="tabular-nums-ltr"><bdi dir="ltr">QNH {{ $metar['qnh_hpa'] ?? 1013 }} hPa</bdi></strong></span>
+                    <span>• دما: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ $metar['temp_c'] ?? 18 }}°C</bdi></strong></span>
                 </div>
                 @if(! empty($metar['raw_metar']))
-                    <code dir="ltr" class="font-mono text-[11px] text-emerald-300 bg-slate-950/80 px-2.5 py-1 rounded border border-slate-800 shrink-0">{{ $metar['raw_metar'] }}</code>
+                    <code dir="ltr" class="font-mono text-[11px] text-emerald-800 bg-white px-2.5 py-1 rounded border border-slate-300 dark:text-emerald-300 dark:bg-slate-950/80 dark:border-slate-800 shrink-0">{{ $metar['raw_metar'] }}</code>
                 @endif
             </div>
         @endif
@@ -66,7 +66,7 @@
                 'icon' => 'runway',
                 'tint' => 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
                 'desc' => 'ساخت باند موازی، افزایش اسلات‌های مجزای مسافری/باری و ارتقای سیستم فرود خودکار از ILS CAT I تا CAT IIIc برای نشستن در مه و طوفان.',
-                'stat' => "ILS {$home->ilsCategory()} • {$home->pax_slots} مسافر / {$home->cargo_slots} بار",
+                'stat' => 'ILS ' . str_replace('_', ' ', $home->ilsCategory()) . " • {$home->pax_slots} مسافر / {$home->cargo_slots} بار",
             ],
             [
                 'key' => 'passenger_terminal',
@@ -113,7 +113,7 @@
                         <span class="w-10 h-10 rounded-xl flex items-center justify-center {{ $card['tint'] }}">
                             <x-icon :name="$card['icon']" class="w-5 h-5" />
                         </span>
-                        <span class="badge badge-warning text-slate-950 font-black">سطح {{ $lvl }} / ۴</span>
+                        <span class="badge badge-warning text-slate-950 font-black tabular-nums-ltr">سطح <bdi dir="ltr" class="ms-1">{{ $lvl }} / 4</bdi></span>
                     </div>
                     <h2 class="font-black text-sm text-base-content">{{ $card['title'] }}</h2>
                     <p class="text-base-content/70 leading-relaxed">{{ $card['desc'] }}</p>
@@ -164,9 +164,12 @@
                 <div class="flex items-center gap-2 flex-wrap">
                     <h2 class="font-black text-base text-amber-700 dark:text-amber-400">مرکز کنترل حریم هوایی و صدور نوتام (NOTAM)</h2>
                     @if($activeNotam)
-                        <span class="badge badge-warning text-slate-950 font-black">⚠ حریم هوایی بسته است ({{ $activeNotam->notam_code }})</span>
+                        <span class="badge badge-warning text-slate-950 font-black gap-1">
+                            <x-icon name="alert" class="w-3.5 h-3.5 shrink-0" />
+                            <span>حریم هوایی بسته است (<bdi dir="ltr" class="tabular-nums-ltr">{{ $activeNotam->notam_code }}</bdi>)</span>
+                        </span>
                     @elseif($cooldownMins > 0)
-                        <span class="badge badge-ghost border border-base-300 font-bold">کولداون فعال: {{ $cooldownMins }} دقیقه</span>
+                        <span class="badge badge-ghost border border-base-300 font-bold">کولداون فعال: <bdi dir="ltr" class="tabular-nums-ltr ms-1">{{ $cooldownMins }}</bdi> دقیقه</span>
                     @else
                         <span class="badge badge-success font-bold">حریم هوایی باز و عملیاتی</span>
                     @endif
@@ -231,18 +234,21 @@
                     @endif
                     <button type="submit" @disabled(! $notamQuote['can_issue']) wire:loading.attr="disabled" wire:target="issueNotam"
                             wire:confirm="با اعلام نوتام، کل حریم هوایی {{ $home->airport->country_fa }} بسته شده و مبلغ ${{ number_format($notamQuote['total_cost']) }} کسر می‌شود. ادامه؟"
-                            class="btn btn-warning w-full text-slate-950 font-black min-h-[44px]">
-                        ⚠ اعلام نوتام و بستن حریم هوایی (${{ number_format($notamQuote['total_cost']) }})
+                            class="btn btn-warning w-full text-slate-950 font-black min-h-[44px] gap-1.5">
+                        <x-icon name="alert" class="w-4 h-4 shrink-0" />
+                        <span>اعلام نوتام و بستن حریم هوایی (<bdi dir="ltr" class="tabular-nums-ltr">${{ number_format($notamQuote['total_cost']) }}</bdi>)</span>
                     </button>
                 </div>
                 <div class="lg:col-span-5 bg-base-200/70 rounded-xl border border-base-300 p-4 space-y-1.5">
-                    <div class="font-black text-base-content mb-1">تفکیک هزینه نوتام ({{ $notamQuote['duration_minutes'] }} دقیقه)</div>
-                    <div class="flex justify-between"><span>هزینه پایه</span><span class="tabular-nums-ltr font-bold">${{ number_format($notamQuote['base_cost']) }}</span></div>
-                    <div class="flex justify-between"><span>ضریب سطح هاب</span><span class="tabular-nums-ltr font-bold">${{ number_format($notamQuote['hub_level_fee']) }}</span></div>
-                    <div class="flex justify-between"><span>اختلال پروازها ({{ $notamQuote['disrupted_flights_count'] }})</span><span class="tabular-nums-ltr font-bold">${{ number_format($notamQuote['disrupted_flights_fee']) }}</span></div>
+                    <div class="font-black text-base-content mb-1">تفکیک هزینه نوتام (<bdi dir="ltr" class="tabular-nums-ltr">{{ $notamQuote['duration_minutes'] }}</bdi> دقیقه)</div>
+                    <div class="flex justify-between gap-2"><span>هزینه پایه</span><span class="tabular-nums-ltr font-bold"><bdi dir="ltr">${{ number_format($notamQuote['base_cost'] ?? 0) }}</bdi></span></div>
+                    <div class="flex justify-between gap-2"><span>ضریب سطح هاب</span><span class="tabular-nums-ltr font-bold"><bdi dir="ltr">${{ number_format($notamQuote['hub_level_fee'] ?? 0) }}</bdi></span></div>
+                    <div class="flex justify-between gap-2"><span>اختلال پروازها (<bdi dir="ltr" class="tabular-nums-ltr">{{ $notamQuote['disrupted_flights_count'] ?? 0 }}</bdi>)</span><span class="tabular-nums-ltr font-bold"><bdi dir="ltr">${{ number_format($notamQuote['disrupted_flights_fee'] ?? 0) }}</bdi></span></div>
+                    <div class="flex justify-between gap-2"><span>قراردادهای فعال (<bdi dir="ltr" class="tabular-nums-ltr">{{ $notamQuote['active_contracts_count'] ?? 0 }}</bdi>)</span><span class="tabular-nums-ltr font-bold"><bdi dir="ltr">${{ number_format($notamQuote['disrupted_contracts_fee'] ?? 0) }}</bdi></span></div>
+                    <div class="flex justify-between gap-2"><span>ضریب ارزش خالص (Net Worth)</span><span class="tabular-nums-ltr font-bold"><bdi dir="ltr">${{ number_format($notamQuote['net_worth_fee'] ?? 0) }}</bdi></span></div>
                     <div class="flex justify-between pt-2 border-t border-base-300 text-sm font-black">
                         <span>مجموع هزینه</span>
-                        <span class="tabular-nums-ltr {{ $canAffordNotam ? 'text-amber-700 dark:text-amber-400' : 'text-red-700 dark:text-rose-400' }}">${{ number_format($notamQuote['total_cost']) }}</span>
+                        <span class="tabular-nums-ltr {{ $canAffordNotam ? 'text-amber-700 dark:text-amber-400' : 'text-red-700 dark:text-rose-400' }}"><bdi dir="ltr">${{ number_format($notamQuote['total_cost']) }}</bdi></span>
                     </div>
                 </div>
             </form>
@@ -262,22 +268,22 @@
             <form wire:submit="saveTariffs" novalidate class="space-y-3">
                 <div class="grid sm:grid-cols-2 gap-3">
                     <div>
-                        <label for="tariff_landing" class="form-label">عوارض فرود MTOW (<span class="tabular-nums-ltr">${{ $guardrails['landing_fee_min_per_ton'] ?? 8 }}–${{ $guardrails['landing_fee_max_per_ton'] ?? 32 }}/ton</span>)</label>
+                        <label for="tariff_landing" class="form-label">عوارض فرود MTOW (<bdi dir="ltr" class="tabular-nums-ltr">${{ $guardrails['landing_fee_min_per_ton'] ?? 8 }}–${{ $guardrails['landing_fee_max_per_ton'] ?? 32 }}/ton</bdi>)</label>
                         <input wire:model="landingFeePerTon" id="tariff_landing" type="number" min="{{ $guardrails['landing_fee_min_per_ton'] ?? 8 }}" max="{{ $guardrails['landing_fee_max_per_ton'] ?? 32 }}" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
                         <x-input-error :messages="$errors->get('landingFeePerTon')" />
                     </div>
                     <div>
-                        <label for="tariff_pax_terminal" class="form-label">عوارض ترمینال مسافر (<span class="tabular-nums-ltr">${{ $guardrails['pax_terminal_fee_min'] ?? 12 }}–${{ $guardrails['pax_terminal_fee_max'] ?? 65 }}/pax</span>)</label>
+                        <label for="tariff_pax_terminal" class="form-label">عوارض ترمینال مسافر (<bdi dir="ltr" class="tabular-nums-ltr">${{ $guardrails['pax_terminal_fee_min'] ?? 12 }}–${{ $guardrails['pax_terminal_fee_max'] ?? 65 }}/pax</bdi>)</label>
                         <input wire:model="paxTerminalFee" id="tariff_pax_terminal" type="number" min="{{ $guardrails['pax_terminal_fee_min'] ?? 12 }}" max="{{ $guardrails['pax_terminal_fee_max'] ?? 65 }}" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
                         <x-input-error :messages="$errors->get('paxTerminalFee')" />
                     </div>
                     <div>
-                        <label for="tariff_cargo_handling" class="form-label">هندلینگ پایانه بار (<span class="tabular-nums-ltr">${{ $guardrails['cargo_handling_fee_min'] ?? 50 }}–${{ $guardrails['cargo_handling_fee_max'] ?? 190 }}/ton</span>)</label>
+                        <label for="tariff_cargo_handling" class="form-label">هندلینگ پایانه بار (<bdi dir="ltr" class="tabular-nums-ltr">${{ $guardrails['cargo_handling_fee_min'] ?? 50 }}–${{ $guardrails['cargo_handling_fee_max'] ?? 190 }}/ton</bdi>)</label>
                         <input wire:model="cargoHandlingFee" id="tariff_cargo_handling" type="number" min="{{ $guardrails['cargo_handling_fee_min'] ?? 50 }}" max="{{ $guardrails['cargo_handling_fee_max'] ?? 190 }}" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
                         <x-input-error :messages="$errors->get('cargoHandlingFee')" />
                     </div>
                     <div>
-                        <label for="tariff_transit" class="form-label">کارمزد ترانزیت مسافر (<span class="tabular-nums-ltr">${{ $guardrails['transit_fee_min_per_pax'] ?? 12 }}–${{ $guardrails['transit_fee_max_per_pax'] ?? 65 }}/pax</span>)</label>
+                        <label for="tariff_transit" class="form-label">کارمزد ترانزیت مسافر (<bdi dir="ltr" class="tabular-nums-ltr">${{ $guardrails['transit_fee_min_per_pax'] ?? 12 }}–${{ $guardrails['transit_fee_max_per_pax'] ?? 65 }}/pax</bdi>)</label>
                         <input wire:model="transitFeePerPax" id="tariff_transit" type="number" min="{{ $guardrails['transit_fee_min_per_pax'] ?? 12 }}" max="{{ $guardrails['transit_fee_max_per_pax'] ?? 65 }}" class="input input-bordered input-sm w-full bg-base-100 min-h-[42px]" dir="ltr" />
                         <x-input-error :messages="$errors->get('transitFeePerPax')" />
                     </div>
@@ -297,12 +303,12 @@
                     <div class="p-3 rounded-xl bg-base-200/70 border border-base-300/60 flex items-center justify-between gap-3">
                         <div class="min-w-0">
                             <div class="font-bold text-base-content truncate">{{ $tx->meta['description_fa'] ?? 'درآمد فرودگاهی' }}</div>
-                            <div class="text-[10px] text-base-content/60 tabular-nums-ltr mt-0.5">{{ \Morilog\Jalali\Jalalian::fromCarbon($tx->created_at)->format('Y/m/d H:i') }}</div>
+                            <div class="text-[10px] text-base-content/70 tabular-nums-ltr mt-0.5"><bdi dir="ltr">{{ \Morilog\Jalali\Jalalian::fromCarbon($tx->created_at)->format('Y/m/d H:i') }}</bdi></div>
                         </div>
-                        <span class="font-black text-emerald-700 dark:text-emerald-400 tabular-nums-ltr shrink-0">+${{ number_format((int) $tx->amount) }}</span>
+                        <span class="font-black text-emerald-700 dark:text-emerald-400 tabular-nums-ltr shrink-0"><bdi dir="ltr">+${{ number_format((int) $tx->amount) }}</bdi></span>
                     </div>
                 @empty
-                    <div class="text-center py-8 text-base-content/65 bg-base-200/40 rounded-xl leading-relaxed px-4">
+                    <div class="text-center py-8 text-base-content/70 bg-base-200/40 rounded-xl leading-relaxed px-4">
                         هنوز درآمد فرودگاهی ثبت نشده است. با عقد قراردادهای مسافری/باری و ارتقای ماژول‌های هاب، عوارض فرود و ترمینال دریافت کنید!
                     </div>
                 @endforelse

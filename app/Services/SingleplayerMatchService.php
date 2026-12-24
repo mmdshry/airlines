@@ -324,8 +324,11 @@ class SingleplayerMatchService
 
         $matchSkillElo = null;
         if ($isAi && $difficulty) {
-            [$minElo, $maxElo] = $difficulty->eloRange();
-            $matchSkillElo = random_int($minElo, $maxElo);
+            [$minElo, $maxElo] = $this->resolveDifficultyEloRange($difficulty);
+            $userElo = (int) $user->elo_rating;
+            $matchSkillElo = ($userElo >= $minElo && $userElo <= $maxElo)
+                ? $userElo
+                : random_int($minElo, $maxElo);
         }
 
         $memory = $isAi ? [
@@ -449,23 +452,36 @@ class SingleplayerMatchService
     }
 
     /**
-     * Resolves a realistic bot User account WITHOUT ever mutating global User::elo_rating
-     * on existing bot records (match-specific AI skill rating lives in airline.ai_memory['match_elo']).
+     * Resolves a difficulty-scoped realistic bot User account so each AI difficulty tier
+     * consistently carries its advertised ELO on `/finance` leaderboard without clobbering
+     * bot ratings from concurrent matches at other difficulties.
      */
     private function resolveBotUser(string $slug, string $name, AiDifficultyEnum $difficulty): User
     {
-        $email = "bot.{$slug}@airlines.local";
+        [$minElo, $maxElo] = $this->resolveDifficultyEloRange($difficulty);
+        $email = "bot.{$slug}.{$difficulty->value}@airlines.local";
         $user = User::where('email', $email)->first();
 
         if ($user) {
+            $dirty = false;
             if (! $user->hasVerifiedEmail()) {
-                $user->forceFill(['email_verified_at' => now()])->save();
+                $user->email_verified_at = now();
+                $dirty = true;
+            }
+            if (! $user->is_bot) {
+                $user->is_bot = true;
+                $dirty = true;
+            }
+            if ((int) $user->elo_rating < $minElo || (int) $user->elo_rating > $maxElo) {
+                $user->elo_rating = random_int($minElo, $maxElo);
+                $dirty = true;
+            }
+            if ($dirty) {
+                $user->save();
             }
 
             return $user;
         }
-
-        [$minElo, $maxElo] = $difficulty->eloRange();
 
         $user = User::create([
             'name' => $name,
@@ -481,6 +497,23 @@ class SingleplayerMatchService
         $user->forceFill(['email_verified_at' => now()])->save();
 
         return $user;
+    }
+
+    /**
+     * Difficulty-appropriate bot ELO bounds aligned with `/singleplayer` advertised ELO badges.
+     *
+     * @return array{0: int, 1: int}
+     */
+    private function resolveDifficultyEloRange(AiDifficultyEnum $difficulty): array
+    {
+        [$enumMin, $enumMax] = $difficulty->eloRange();
+
+        return match ($difficulty) {
+            AiDifficultyEnum::AMATEUR => [max(850, $enumMin), min(1050, $enumMax)],
+            AiDifficultyEnum::PROFESSIONAL => [max(1120, $enumMin), min(1320, $enumMax)],
+            AiDifficultyEnum::ELITE => [$enumMin, $enumMax],
+            AiDifficultyEnum::GRANDMASTER => [max(1440, $enumMin), min(1680, $enumMax)],
+        };
     }
 
     /**

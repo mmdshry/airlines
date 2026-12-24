@@ -7,6 +7,7 @@ use App\Enums\AtcRequestStatusEnum;
 use App\Enums\FlightStatusEnum;
 use App\Enums\MatchStatusEnum;
 use App\Events\MatchStateTicked;
+use App\Models\Flight;
 use App\Models\GameMatch;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -14,6 +15,55 @@ use Illuminate\Support\Facades\Log;
 
 class GameTickEngine
 {
+    private static ?int $activeTickMatchId = null;
+
+    private static ?Carbon $activeTickNow = null;
+
+    /** @var array<string, array<string, mixed>> */
+    private static array $tickFlightEvalCache = [];
+
+    /**
+     * Evaluates TrajectoryEvaluator::evaluate() once per active flight within a tick,
+     * memoized by (flight_id, route_version, status, tcas_offset, landed_at_ms, floor(nowMs/1000)).
+     * Outside an active tickMatch(), evaluates directly with zero cross-call staleness.
+     *
+     * @return array<string, mixed>
+     */
+    public static function evaluateFlightCached(Flight $flight, ?Carbon $at = null): array
+    {
+        if (self::$activeTickMatchId === null || self::$activeTickMatchId !== (int) $flight->game_match_id) {
+            return TrajectoryEvaluator::evaluate($flight, $at);
+        }
+
+        $evalAt = $at ?? self::$activeTickNow ?? now();
+        $secBucket = (int) floor($evalAt->getTimestampMs() / 1000);
+        $landedMs = $flight->landed_at ? $flight->landed_at->getTimestampMs() : 0;
+        $key = "{$flight->id}:{$flight->route_version}:{$flight->status?->value}:{$flight->tcas_altitude_offset_ft}:{$landedMs}:{$secBucket}";
+
+        if (! isset(self::$tickFlightEvalCache[$key])) {
+            self::$tickFlightEvalCache[$key] = TrajectoryEvaluator::evaluate($flight, $evalAt);
+        }
+
+        return self::$tickFlightEvalCache[$key];
+    }
+
+    public static function invalidateFlightEvalCache(int $flightId): void
+    {
+        $prefix = "{$flightId}:";
+        foreach (array_keys(self::$tickFlightEvalCache) as $k) {
+            if (str_starts_with($k, $prefix)) {
+                unset(self::$tickFlightEvalCache[$k]);
+            }
+        }
+    }
+
+    public static function clearTickFlightEvalCache(): void
+    {
+        self::$activeTickMatchId = null;
+        self::$activeTickNow = null;
+        self::$tickFlightEvalCache = [];
+    }
+
     public function __construct(
         private readonly MatchLifecycleService $lifecycle,
         private readonly ContractNegotiationService $contracts,
@@ -526,65 +576,71 @@ class GameTickEngine
 
             $match->refresh();
 
-            // 1. Real Weather / METAR / Jetstream / En-route Storm Cells
-            $this->weather->ensureAndTickWeather($match, $gameHoursDelta);
+            self::$activeTickMatchId = (int) $match->id;
+            self::$activeTickNow = $now;
+            self::$tickFlightEvalCache = [];
 
-            // 2. Contract / Sanction / NOTAM Expirations
-            $this->contracts->expireStaleContracts($match);
-            $this->diplomacy->expireSanctions($match);
-            $this->notams->expireNotams($match);
+            $this->finance->withDeferredLeaderboard($match, function () use ($match, $previousClock, $deltaGameMin, $gameHoursDelta): void {
+                // 1. Real Weather / METAR / Jetstream / En-route Storm Cells
+                $this->weather->ensureAndTickWeather($match, $gameHoursDelta);
 
-            // 3. Maintenance & P2F Completions
-            $this->fleet->processCompletedMaintenance($match);
-            $this->fleet->processP2fCompletions($match);
+                // 2. Contract / Sanction / NOTAM Expirations
+                $this->contracts->expireStaleContracts($match);
+                $this->diplomacy->expireSanctions($match);
+                $this->notams->expireNotams($match);
 
-            // 4. Seasons, Global Fuel Index, World Events & Split Cargo/VIP Charter Board
-            $this->worldEvents->processDynamicWorld($match, $previousClock);
+                // 3. Maintenance & P2F Completions
+                $this->fleet->processCompletedMaintenance($match);
+                $this->fleet->processP2fCompletions($match);
 
-            // 5. Demand Pool Regeneration (strict 2-mode + GDP weights + hemispheres)
-            if (method_exists($this->competition, 'replenishDemandPools')) {
-                $this->competition->replenishDemandPools($match, $gameHoursDelta);
-            } else {
-                $this->competition->regeneratePools($match);
-            }
+                // 4. Seasons, Global Fuel Index, World Events & Split Cargo/VIP Charter Board
+                $this->worldEvents->processDynamicWorld($match, $previousClock);
 
-            // 6. Spawn due recurring flights & allocate boarding demand
-            $this->flights->spawnScheduledFlights($match);
-            $this->competition->allocateBoardingFlights($match);
+                // 5. Demand Pool Regeneration (strict 2-mode + GDP weights + hemispheres)
+                if (method_exists($this->competition, 'replenishDemandPools')) {
+                    $this->competition->replenishDemandPools($match, $gameHoursDelta);
+                } else {
+                    $this->competition->regeneratePools($match);
+                }
 
-            // 7. Ground/FIR transitions, takeoffs, slot saturation, normal & returning arrivals
-            $this->flights->processGroundAndFirTransitions($match);
-            $this->flights->processTakeoffs($match);
-            $this->flights->processInFlightSlotSaturation($match);
-            $this->flights->processLandings($match);
-            $this->flights->processReturningLandings($match);
+                // 6. Spawn due recurring flights & allocate boarding demand
+                $this->flights->spawnScheduledFlights($match);
+                $this->competition->allocateBoardingFlights($match);
 
-            // 8. TCAS II Smooth Separation & Proactive ICAO Fuel Monitoring
-            $this->safety->processFuelMonitoring($match);
-            $this->safety->processTcasAndCollisions($match, (float) $deltaGameMin);
+                // 7. Ground/FIR transitions, takeoffs, holding-first slot saturation, normal & returning arrivals
+                $this->flights->processGroundAndFirTransitions($match);
+                $this->flights->processTakeoffs($match);
+                $this->flights->processInFlightSlotSaturation($match);
+                $this->flights->processLandings($match);
+                $this->flights->processReturningLandings($match);
 
-            // 9. Mid-Flight Emergencies, Fire Deadlines & Emergency Diversion Arrivals
-            $this->emergencies->evaluateAndTriggerMidFlightEmergencies($match, (float) $deltaGameMin);
+                // 8. Interactive ATC Requests, Expired Human-Tower Offline Fallback (BEFORE fuel/emergency crash checks!)
+                $this->atcRequests->processPendingAndAutoPilotRequests($match);
 
-            // 10. Interactive ATC Requests, Expired Human-Tower Offline Fallback & Autonomous Pilot Calls
-            $this->atcRequests->processPendingAndAutoPilotRequests($match);
+                // 9. TCAS II Smooth Separation & Proactive ICAO Fuel Monitoring
+                $this->safety->processFuelMonitoring($match);
+                $this->safety->processTcasAndCollisions($match, (float) $deltaGameMin);
 
-            // 11. Hourly Leases, Fixed Fleet Opex, 7.5% APR Loan Interest & Bankruptcy Shield
-            if (method_exists($this->fleet, 'billHourlyLeasesAndFixedOpex')) {
-                $this->fleet->billHourlyLeasesAndFixedOpex($match);
-            } else {
-                $this->fleet->processLeasesTick($match);
-            }
-            $this->finance->accrueLoanInterest($match, $deltaGameMin);
-            $this->finance->enforceExpiredGracePeriods($match);
+                // 10. Mid-Flight Emergencies, Fire Deadlines & Emergency Diversion Arrivals
+                $this->emergencies->evaluateAndTriggerMidFlightEmergencies($match, (float) $deltaGameMin);
 
-            // 12. 100% Offline AI Rivals Autonomous Engine
-            if ($match->isSingleplayer() || $match->airlines()->where('is_ai', true)->exists()) {
-                $this->aiEngine->processMatchAiTick($match);
-            }
+                // 11. Hourly Leases, Fixed Fleet Opex, 7.5% APR Loan Interest & Bankruptcy Shield
+                if (method_exists($this->fleet, 'billHourlyLeasesAndFixedOpex')) {
+                    $this->fleet->billHourlyLeasesAndFixedOpex($match);
+                } else {
+                    $this->fleet->processLeasesTick($match);
+                }
+                $this->finance->accrueLoanInterest($match, $deltaGameMin);
+                $this->finance->enforceExpiredGracePeriods($match);
 
-            // 13. Recalculate Net Worth Leaderboard
-            $this->finance->recalculateMatchLeaderboard($match);
+                // 12. 100% Offline AI Rivals Autonomous Engine
+                if ($match->isSingleplayer() || $match->airlines()->where('is_ai', true)->exists()) {
+                    $this->aiEngine->processMatchAiTick($match);
+                }
+
+                // 13. Mark leaderboard dirty for single consolidated recalculation at callback boundary
+                $this->finance->recalculateMatchLeaderboard($match);
+            });
 
             // 14. Check if match end time has passed
             if ($match->ends_at && $now->gte($match->ends_at)) {
@@ -600,6 +656,7 @@ class GameTickEngine
 
             return true;
         } finally {
+            self::clearTickFlightEvalCache();
             $lock->release();
         }
     }

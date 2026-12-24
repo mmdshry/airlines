@@ -15,10 +15,10 @@
                 <span class="badge badge-info font-black">تک‌نفره (AI)</span>
                 <span class="font-bold text-base-content">زمان باقیمانده:</span>
                 <span class="font-black text-sm tabular-nums-ltr {{ $match->is_paused ? 'text-amber-700 dark:text-amber-400' : 'text-sky-700 dark:text-cyan-400' }}">
-                    {{ sprintf('%02d:%02d', $remMin, $remRem) }}
+                    <bdi dir="ltr">{{ sprintf('%02d:%02d', $remMin, $remRem) }}</bdi>
                 </span>
-                <span class="badge badge-ghost border border-base-300 badge-sm tabular-nums-ltr font-bold">
-                    سرعت: {{ $match->effectiveSpeedLabel() }}
+                <span class="badge badge-ghost border border-base-300 badge-sm font-bold">
+                    سرعت: <bdi dir="ltr" class="tabular-nums-ltr ms-1">{{ $match->effectiveSpeedLabel() }}</bdi>
                 </span>
                 @if($match->is_paused)
                     <span class="badge badge-warning badge-sm text-slate-950 font-black">متوقف‌شده (PAUSED)</span>
@@ -27,8 +27,14 @@
 
             <div class="flex items-center gap-2 flex-wrap">
                 <button type="button" wire:click="togglePause" wire:loading.attr="disabled"
-                        class="btn btn-xs min-h-[34px] font-black {{ $match->is_paused ? 'btn-success' : 'btn-outline border-base-300' }}">
-                    {{ $match->is_paused ? '▶ ادامه بازی' : '⏸ توقف (Pause)' }}
+                        class="btn btn-xs min-h-[40px] sm:min-h-[36px] gap-1.5 font-black {{ $match->is_paused ? 'btn-success' : 'btn-outline border-base-300' }}">
+                    @if($match->is_paused)
+                        <x-icon name="fast-forward" class="w-3.5 h-3.5 shrink-0" />
+                        <span>ادامه بازی</span>
+                    @else
+                        <x-icon name="lock" class="w-3.5 h-3.5 shrink-0" />
+                        <span>توقف (Pause)</span>
+                    @endif
                 </button>
 
                 <div class="join flex-wrap" role="group" aria-label="انتخاب سرعت شبیه‌سازی">
@@ -39,15 +45,16 @@
                         @endphp
                         <button type="button" wire:click="setSpeed({{ $optMult }})"
                                 wire:loading.attr="disabled"
-                                class="btn btn-xs join-item min-h-[34px] tabular-nums-ltr {{ $isActiveSpd ? 'btn-warning text-slate-950 font-black' : 'btn-ghost border border-base-300' }}">
-                            {{ $opt['label'] }}
+                                aria-pressed="{{ $isActiveSpd ? 'true' : 'false' }}"
+                                class="btn btn-xs join-item min-h-[40px] sm:min-h-[36px] tabular-nums-ltr {{ $isActiveSpd ? 'btn-warning text-slate-950 font-black' : 'btn-ghost border border-base-300' }}">
+                            <bdi dir="ltr">{{ $opt['label'] }}</bdi>
                         </button>
                     @endforeach
                 </div>
 
                 <button type="button" wire:click="finishSingleplayerEarly"
                         wire:confirm="مسابقه تک‌نفره همین الان پایان یابد و سکوی قهرمانی و آمار ثبت شود؟"
-                        class="btn btn-xs btn-ghost text-red-700 dark:text-rose-400 border border-error/30 min-h-[34px] font-bold">
+                        class="btn btn-xs btn-ghost text-red-700 dark:text-rose-400 border border-error/30 min-h-[40px] sm:min-h-[36px] font-bold">
                     پایان و مشاهده نتیجه
                 </button>
             </div>
@@ -58,67 +65,69 @@
     <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <div class="bg-base-100 rounded-2xl border border-base-300 p-3.5 shadow-sm flex items-center gap-3 min-w-0">
             <img src="{{ $airline->logo_url }}" alt="{{ $airline->name }}" class="w-10 h-10 object-contain rounded-lg bg-white p-1 border border-base-300 shrink-0" />
-            <div class="min-w-0">
-                <div class="text-[11px] text-base-content/65">ایرلاین شما (رتبه #{{ $airline->rank_cached }})</div>
+            <div class="min-w-0 flex-1">
+                <div class="text-[11px] text-base-content/70">ایرلاین شما (رتبه <bdi dir="ltr" class="tabular-nums-ltr">#{{ $airline->rank_cached }}</bdi>)</div>
                 <div class="font-black text-sm text-base-content truncate">{{ $airline->name }}</div>
-                <div class="text-[11px] font-semibold text-amber-700 dark:text-amber-400 truncate">
-                    اعتبار {{ round($airline->reputation) }}% • دیپلماسی {{ round($airline->diplomatic_score) }}%
+                <div class="text-[11px] font-semibold text-amber-700 dark:text-amber-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-snug mt-0.5">
+                    <span>اعتبار <bdi dir="ltr" class="tabular-nums-ltr">{{ round($airline->reputation) }}%</bdi></span>
+                    <span aria-hidden="true">•</span>
+                    <span>دیپلماسی <bdi dir="ltr" class="tabular-nums-ltr">{{ round($airline->diplomatic_score) }}%</bdi></span>
                 </div>
             </div>
         </div>
 
         <div class="bg-base-100 rounded-2xl border border-base-300 p-3.5 shadow-sm min-w-0">
-            <div class="text-[11px] text-base-content/65">موجودی نقد (Cash)</div>
-            <div class="text-base sm:text-lg font-black tabular-nums-ltr {{ $equity['cash'] < 0 ? 'text-red-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400' }}">${{ number_format($equity['cash']) }}</div>
+            <div class="text-[11px] text-base-content/70">موجودی نقد (Cash)</div>
+            <div class="text-base sm:text-lg font-black tabular-nums-ltr {{ $equity['cash'] < 0 ? 'text-red-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400' }}"><bdi dir="ltr">{{ $equity['cash'] < 0 ? '-$' . number_format(abs($equity['cash'])) : '$' . number_format($equity['cash']) }}</bdi></div>
             @if($airline->is_bankrupt_grace)
                 <span class="badge badge-error badge-xs mt-1 font-bold">سپر ضدورشکستگی فعال</span>
             @else
-                <div class="text-[11px] text-base-content/60 truncate">بدهی وام: <span class="tabular-nums-ltr">${{ number_format($equity['loan_balance']) }}</span></div>
+                <div class="text-[11px] text-base-content/70 truncate">بدهی وام: <bdi dir="ltr" class="tabular-nums-ltr">${{ number_format($equity['loan_balance']) }}</bdi></div>
             @endif
         </div>
 
         <div class="bg-base-100 rounded-2xl border border-amber-500/40 p-3.5 shadow-sm min-w-0">
             <div class="text-[11px] text-amber-700 dark:text-amber-400 font-bold">ارزش خالص کل (Net Worth)</div>
-            <div class="text-base sm:text-lg font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr">${{ number_format($equity['net_worth']) }}</div>
-            <div class="text-[11px] text-base-content/60 truncate">ناوگان <span class="tabular-nums-ltr">${{ number_format($equity['fleet_value']) }}</span></div>
+            <div class="text-base sm:text-lg font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($equity['net_worth']) }}</bdi></div>
+            <div class="text-[11px] text-base-content/70 truncate">ناوگان <bdi dir="ltr" class="tabular-nums-ltr">${{ number_format($equity['fleet_value']) }}</bdi></div>
         </div>
 
         <div class="bg-base-100 rounded-2xl border border-base-300 p-3.5 shadow-sm min-w-0">
-            <div class="text-[11px] text-base-content/65">تقویم و فصل بازی</div>
+            <div class="text-[11px] text-base-content/70">تقویم و فصل بازی</div>
             <div class="text-xs sm:text-sm font-black text-base-content truncate">{{ $match->formattedGameClock() }}</div>
             <div class="text-[11px] font-semibold text-sky-700 dark:text-cyan-400">{{ $match->current_season->labelFa() }}</div>
         </div>
 
         <div class="bg-base-100 rounded-2xl border border-base-300 p-3.5 shadow-sm min-w-0">
-            <div class="text-[11px] text-base-content/65">شاخص جهانی سوخت</div>
+            <div class="text-[11px] text-base-content/70">شاخص جهانی سوخت</div>
             <div class="text-base sm:text-lg font-black tabular-nums-ltr {{ $match->global_fuel_index > 1.25 ? 'text-red-700 dark:text-rose-400' : ($match->global_fuel_index < 0.90 ? 'text-emerald-700 dark:text-emerald-400' : 'text-sky-700 dark:text-cyan-400') }}">
-                {{ number_format($match->global_fuel_index, 2) }}x
+                <bdi dir="ltr">{{ number_format($match->global_fuel_index, 2) }}x</bdi>
             </div>
-            <div class="text-[11px] text-base-content/60 truncate">{{ $match->global_fuel_index > 1.25 ? 'گران (مزیت مدرن‌ها)' : ($match->global_fuel_index < 0.90 ? 'ارزان (فرصت کلاسیک)' : 'متعادل') }}</div>
+            <div class="text-[11px] text-base-content/70 truncate">{{ $match->global_fuel_index > 1.25 ? 'گران (مزیت مدرن‌ها)' : ($match->global_fuel_index < 0.90 ? 'ارزان (فرصت کلاسیک)' : 'متعادل') }}</div>
         </div>
 
         <div class="bg-base-100 rounded-2xl border border-base-300 p-3.5 shadow-sm flex flex-col justify-between gap-2 min-w-0">
             <div class="flex items-center justify-between gap-1">
-                <span class="text-[11px] text-base-content/65 truncate">پروازهای رادار</span>
+                <span class="text-[11px] text-base-content/70 truncate">پروازهای رادار</span>
                 <div class="flex items-center gap-1">
                     @if($pendingTowerCount > 0)
-                        <span class="badge badge-error badge-xs font-black animate-pulse tabular-nums-ltr" title="درخواست برج مراقبت">{{ $pendingTowerCount }} ATC</span>
+                        <span class="badge badge-error badge-xs font-black animate-pulse tabular-nums-ltr" title="درخواست برج مراقبت"><bdi dir="ltr">{{ $pendingTowerCount }} ATC</bdi></span>
                     @endif
                     <span class="badge badge-warning badge-sm font-black text-slate-950 tabular-nums-ltr">{{ $activeFlightsCount }}</span>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
                 @if($pendingDealsCount > 0)
-                    <a href="{{ route('match.contracts', $match) }}" wire:navigate class="btn btn-xs btn-warning text-slate-950 font-bold flex-1 min-h-[34px] whitespace-nowrap">
+                    <a href="{{ route('match.contracts', $match) }}" wire:navigate class="btn btn-xs btn-warning text-slate-950 font-bold flex-1 min-h-[38px] sm:min-h-[34px] whitespace-nowrap">
                         {{ $pendingDealsCount }} قرارداد
                     </a>
                 @else
-                    <a href="{{ route('match.operations', $match) }}" wire:navigate class="btn btn-xs btn-primary font-bold flex-1 min-h-[34px] whitespace-nowrap">
+                    <a href="{{ route('match.operations', $match) }}" wire:navigate class="btn btn-xs btn-primary font-bold flex-1 min-h-[38px] sm:min-h-[34px] whitespace-nowrap">
                         خط جدید
                     </a>
                 @endif
                 <button type="button" wire:click="triggerSimulationStep" wire:loading.attr="disabled" wire:target="triggerSimulationStep"
-                        class="btn btn-xs btn-ghost border border-base-300 min-h-[34px] whitespace-nowrap gap-1"
+                        class="btn btn-xs btn-ghost border border-base-300 min-h-[38px] sm:min-h-[34px] whitespace-nowrap gap-1"
                         title="پیشبرد ۱۵ دقیقه بازی (تیک دستی)">
                     <span wire:loading.remove wire:target="triggerSimulationStep" class="inline-flex items-center gap-1">
                         <x-icon name="fast-forward" class="w-3.5 h-3.5" />
@@ -148,6 +157,7 @@
         @radar-select-flight.window="selectFlightFromList($event.detail.id)"
         @radar-focus-country.window="focusCountry($event.detail.lng, $event.detail.lat)"
         @radar-audio-state.window="audioMuted = Boolean($event.detail?.muted)"
+        @radar-follow-changed.window="follow = Boolean($event.detail?.follow)"
         @radar-diversion-airport-clicked.window="onDiversionPinClicked($event.detail)"
         @radar-atc-request-created.window="onAtcEventAlert($event.detail, 'request')"
         @radar-emergency-declared.window="onAtcEventAlert($event.detail, 'emergency')"
@@ -166,28 +176,45 @@
 
                     <!-- Offline Web Audio ATC Mute/Unmute Toggle -->
                     <button type="button" @click="toggleAudio()"
-                            :class="audioMuted ? 'btn-ghost border border-base-300 text-base-content/70' : 'btn-info font-black'"
-                            class="btn btn-xs min-h-[28px] gap-1"
+                            :class="audioMuted ? 'btn-ghost border border-base-300 text-base-content/80' : 'btn-info font-black'"
+                            class="btn btn-xs min-h-[38px] sm:min-h-[32px] gap-1.5"
+                            :aria-pressed="!audioMuted"
                             :title="audioMuted ? 'وصل کردن صدای آفلاین رادیو ATC و هشدارها' : 'قطع صدای آفلاین رادیو ATC'">
-                        <span x-text="audioMuted ? '🔇 صدای رادیو خاموش' : '🔊 صدای ATC روشن'"></span>
+                        <template x-if="audioMuted">
+                            <span class="inline-flex items-center gap-1">
+                                <x-icon name="ban" class="w-3.5 h-3.5 shrink-0" />
+                                <span>صدای رادیو خاموش</span>
+                            </span>
+                        </template>
+                        <template x-if="!audioMuted">
+                            <span class="inline-flex items-center gap-1">
+                                <x-icon name="bell" class="w-3.5 h-3.5 shrink-0" />
+                                <span>صدای ATC روشن</span>
+                            </span>
+                        </template>
                     </button>
 
                     <!-- Pending Tower Queue Pill -->
                     <template x-if="myTowerRequests().length > 0">
                         <button type="button" @click="scrollToTowerQueue()"
-                                class="btn btn-xs btn-error font-black animate-pulse min-h-[28px] gap-1">
-                            <span x-text="'🗼 ' + myTowerRequests().length + ' درخواست برج مراقبت'"></span>
+                                class="btn btn-xs btn-error font-black animate-pulse min-h-[38px] sm:min-h-[32px] gap-1.5">
+                            <x-icon name="radar" class="w-3.5 h-3.5 shrink-0" />
+                            <span x-text="myTowerRequests().length + ' درخواست برج مراقبت'"></span>
                         </button>
                     </template>
 
                     <button type="button" @click="$wire.openNotamModal()"
                             :class="notamCount > 0 ? 'btn-warning text-slate-950 font-black animate-pulse' : 'btn-outline border-amber-500/50 text-amber-700 dark:text-amber-400 font-bold'"
-                            class="btn btn-xs min-h-[28px] gap-1">
-                        <span x-text="notamCount > 0 ? ('⚠ ' + notamCount + ' نوتام فعال') : 'اعلام نوتام (NOTAM)'"></span>
+                            class="btn btn-xs min-h-[38px] sm:min-h-[32px] gap-1.5">
+                        <x-icon name="alert" class="w-3.5 h-3.5 shrink-0" />
+                        <span x-text="notamCount > 0 ? (notamCount + ' نوتام فعال') : 'اعلام نوتام (NOTAM)'"></span>
                     </button>
 
                     <template x-if="noFlyCount > 0">
-                        <span class="badge badge-sm badge-error font-bold gap-1" x-text="'⛔ ' + noFlyCount + ' تحریم هوایی'"></span>
+                        <span class="badge badge-sm badge-error font-bold gap-1">
+                            <x-icon name="ban" class="w-3 h-3 shrink-0" />
+                            <span x-text="noFlyCount + ' تحریم هوایی'"></span>
+                        </span>
                     </template>
 
                     <span x-show="connectionError" x-cloak class="badge badge-sm badge-error gap-1 font-bold">
@@ -199,7 +226,7 @@
                 <!-- Mobile Collapsible Filter Trigger -->
                 <div class="flex items-center gap-1.5 sm:hidden">
                     <button type="button" @click="filtersOpen = !filtersOpen" :aria-expanded="filtersOpen"
-                            class="btn btn-xs btn-ghost border border-base-300 min-h-[36px] gap-1">
+                            class="btn btn-xs btn-ghost border border-base-300 min-h-[40px] gap-1.5">
                         <x-icon name="filter" class="w-3.5 h-3.5" />
                         <span x-text="filtersOpen ? 'بستن فیلترها' : 'فیلتر و لایه'"></span>
                     </button>
@@ -207,19 +234,19 @@
 
                 <!-- Desktop Quick Theme, Filter & Layer Controls -->
                 <div class="hidden sm:flex items-center gap-2 flex-wrap">
-                    <div class="join">
-                        <button type="button" @click="setFilter('all')" :class="filter === 'all' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost'" class="btn btn-xs join-item">همه</button>
-                        <button type="button" @click="setFilter('own')" :class="filter === 'own' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost'" class="btn btn-xs join-item">ناوگان من</button>
-                        <button type="button" @click="setFilter('passenger')" :class="filter === 'passenger' ? 'btn-info font-bold' : 'btn-ghost'" class="btn btn-xs join-item">مسافری</button>
-                        <button type="button" @click="setFilter('cargo')" :class="filter === 'cargo' ? 'btn-accent font-bold' : 'btn-ghost'" class="btn btn-xs join-item">باری</button>
-                        <button type="button" @click="setFilter('ally')" :class="filter === 'ally' ? 'btn-info font-bold' : 'btn-ghost'" class="btn btn-xs join-item">متحدان</button>
-                        <button type="button" @click="setFilter('alerts')" :class="filter === 'alerts' ? 'btn-error font-bold' : 'btn-ghost'" class="btn btn-xs join-item">اضطرار/بازگشت</button>
+                    <div class="join flex-wrap">
+                        <button type="button" @click="setFilter('all')" :class="filter === 'all' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost'" class="btn btn-xs join-item min-h-[32px]">همه</button>
+                        <button type="button" @click="setFilter('own')" :class="filter === 'own' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost'" class="btn btn-xs join-item min-h-[32px]">ناوگان من</button>
+                        <button type="button" @click="setFilter('passenger')" :class="filter === 'passenger' ? 'btn-info font-bold' : 'btn-ghost'" class="btn btn-xs join-item min-h-[32px]">مسافری</button>
+                        <button type="button" @click="setFilter('cargo')" :class="filter === 'cargo' ? 'btn-accent font-bold' : 'btn-ghost'" class="btn btn-xs join-item min-h-[32px]">باری</button>
+                        <button type="button" @click="setFilter('ally')" :class="filter === 'ally' ? 'btn-info font-bold' : 'btn-ghost'" class="btn btn-xs join-item min-h-[32px]">متحدان</button>
+                        <button type="button" @click="setFilter('alerts')" :class="filter === 'alerts' ? 'btn-error font-bold' : 'btn-ghost'" class="btn btn-xs join-item min-h-[32px]">اضطرار/بازگشت</button>
                     </div>
 
                     <input id="radar-search-desktop" name="radar_search_desktop" type="search" x-model="search" @input="applySearch()" placeholder="جستجوی پرواز / IATA / مدل..."
-                           class="input input-xs input-bordered bg-base-200 dark:bg-slate-900 w-40" />
+                           class="input input-xs input-bordered bg-base-200 dark:bg-slate-900 w-40 min-h-[32px]" />
 
-                    <div class="flex items-center gap-2.5 flex-wrap border-s border-base-300 dark:border-slate-800 ps-2">
+                    <div class="flex items-center gap-2.5 flex-wrap xl:border-s xl:border-base-300 dark:xl:border-slate-800 xl:ps-2">
                         <label for="radar-toggle-routes-d" class="flex items-center gap-1 cursor-pointer text-base-content/80">
                             <input id="radar-toggle-routes-d" name="show_routes_d" type="checkbox" x-model="showRoutes" @change="toggleRoutes()" class="toggle toggle-xs toggle-warning" />
                             <span>مسیرها</span>
@@ -246,40 +273,41 @@
                         </label>
                     </div>
 
-                    <div class="join">
-                        <button type="button" @click="setMapTheme('dark')" :class="mapTheme === 'dark' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost'" class="btn btn-xs join-item">تاریک</button>
-                        <button type="button" @click="setMapTheme('light')" :class="mapTheme === 'light' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost'" class="btn btn-xs join-item">روز</button>
-                        <button type="button" @click="setMapTheme('satellite')" :class="mapTheme === 'satellite' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost'" class="btn btn-xs join-item">ماهواره</button>
+                    <div class="join flex-wrap">
+                        <button type="button" @click="setMapTheme('dark')" :class="mapTheme === 'dark' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost'" class="btn btn-xs join-item min-h-[32px]">تاریک</button>
+                        <button type="button" @click="setMapTheme('light')" :class="mapTheme === 'light' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost'" class="btn btn-xs join-item min-h-[32px]">روز</button>
+                        <button type="button" @click="setMapTheme('satellite')" :class="mapTheme === 'satellite' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost'" class="btn btn-xs join-item min-h-[32px]">ماهواره</button>
                     </div>
                 </div>
             </div>
 
             <!-- Mobile Collapsible Controls -->
             <div x-show="filtersOpen" x-cloak class="sm:hidden pt-2 border-t border-base-300 space-y-2.5">
-                <div class="flex flex-wrap gap-1.5">
-                    <button type="button" @click="setFilter('all')" :class="filter === 'all' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[36px] flex-1">همه</button>
-                    <button type="button" @click="setFilter('own')" :class="filter === 'own' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[36px] flex-1">من</button>
-                    <button type="button" @click="setFilter('passenger')" :class="filter === 'passenger' ? 'btn-info font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[36px] flex-1">مسافری</button>
-                    <button type="button" @click="setFilter('cargo')" :class="filter === 'cargo' ? 'btn-accent font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[36px] flex-1">باری</button>
-                    <button type="button" @click="setFilter('alerts')" :class="filter === 'alerts' ? 'btn-error font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[36px] flex-1">اضطرار</button>
+                <div class="grid grid-cols-3 gap-1.5">
+                    <button type="button" @click="setFilter('all')" :class="filter === 'all' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[40px]">همه</button>
+                    <button type="button" @click="setFilter('own')" :class="filter === 'own' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[40px]">من</button>
+                    <button type="button" @click="setFilter('passenger')" :class="filter === 'passenger' ? 'btn-info font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[40px]">مسافری</button>
+                    <button type="button" @click="setFilter('cargo')" :class="filter === 'cargo' ? 'btn-accent font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[40px]">باری</button>
+                    <button type="button" @click="setFilter('ally')" :class="filter === 'ally' ? 'btn-info font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[40px]">متحدان</button>
+                    <button type="button" @click="setFilter('alerts')" :class="filter === 'alerts' ? 'btn-error font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[40px]">اضطرار</button>
                 </div>
 
                 <input id="radar-search-mobile" name="radar_search_mobile" type="search" x-model="search" @input="applySearch()" placeholder="جستجوی پرواز، IATA یا مدل..."
-                       class="input input-sm input-bordered bg-base-200 dark:bg-slate-900 w-full" />
+                       class="input input-sm input-bordered bg-base-200 dark:bg-slate-900 w-full min-h-[40px]" />
 
                 <div class="grid grid-cols-3 gap-2 text-[11px]">
-                    <label for="radar-toggle-routes-m" class="flex items-center gap-1 cursor-pointer"><input id="radar-toggle-routes-m" type="checkbox" x-model="showRoutes" @change="toggleRoutes()" class="toggle toggle-xs toggle-warning" /><span>مسیرها</span></label>
-                    <label for="radar-toggle-div-m" class="flex items-center gap-1 cursor-pointer"><input id="radar-toggle-div-m" type="checkbox" x-model="showDiversions" @change="toggleDiversions()" class="toggle toggle-xs toggle-success" /><span>۷۷ جایگزین</span></label>
-                    <label for="radar-toggle-storms-m" class="flex items-center gap-1 cursor-pointer"><input id="radar-toggle-storms-m" type="checkbox" x-model="showStorms" @change="toggleStorms()" class="toggle toggle-xs toggle-secondary" /><span>طوفان</span></label>
-                    <label for="radar-toggle-wind-m" class="flex items-center gap-1 cursor-pointer"><input id="radar-toggle-wind-m" type="checkbox" x-model="showWind" @change="toggleWind()" class="toggle toggle-xs toggle-info" /><span>باد</span></label>
-                    <label for="radar-toggle-nfz-m" class="flex items-center gap-1 cursor-pointer"><input id="radar-toggle-nfz-m" type="checkbox" x-model="showNoFlyZones" @change="toggleNoFlyZones()" class="toggle toggle-xs toggle-error" /><span>تحریم</span></label>
-                    <label for="radar-toggle-notam-m" class="flex items-center gap-1 cursor-pointer"><input id="radar-toggle-notam-m" type="checkbox" x-model="showNotams" @change="toggleNotams()" class="toggle toggle-xs toggle-warning" /><span>نوتام</span></label>
+                    <label for="radar-toggle-routes-m" class="flex items-center gap-1 cursor-pointer min-h-[32px]"><input id="radar-toggle-routes-m" type="checkbox" x-model="showRoutes" @change="toggleRoutes()" class="toggle toggle-xs toggle-warning" /><span>مسیرها</span></label>
+                    <label for="radar-toggle-div-m" class="flex items-center gap-1 cursor-pointer min-h-[32px]"><input id="radar-toggle-div-m" type="checkbox" x-model="showDiversions" @change="toggleDiversions()" class="toggle toggle-xs toggle-success" /><span>۷۷ جایگزین</span></label>
+                    <label for="radar-toggle-storms-m" class="flex items-center gap-1 cursor-pointer min-h-[32px]"><input id="radar-toggle-storms-m" type="checkbox" x-model="showStorms" @change="toggleStorms()" class="toggle toggle-xs toggle-secondary" /><span>طوفان</span></label>
+                    <label for="radar-toggle-wind-m" class="flex items-center gap-1 cursor-pointer min-h-[32px]"><input id="radar-toggle-wind-m" type="checkbox" x-model="showWind" @change="toggleWind()" class="toggle toggle-xs toggle-info" /><span>باد</span></label>
+                    <label for="radar-toggle-nfz-m" class="flex items-center gap-1 cursor-pointer min-h-[32px]"><input id="radar-toggle-nfz-m" type="checkbox" x-model="showNoFlyZones" @change="toggleNoFlyZones()" class="toggle toggle-xs toggle-error" /><span>تحریم</span></label>
+                    <label for="radar-toggle-notam-m" class="flex items-center gap-1 cursor-pointer min-h-[32px]"><input id="radar-toggle-notam-m" type="checkbox" x-model="showNotams" @change="toggleNotams()" class="toggle toggle-xs toggle-warning" /><span>نوتام</span></label>
                 </div>
 
                 <div class="grid grid-cols-3 gap-1.5">
-                    <button type="button" @click="setMapTheme('dark')" :class="mapTheme === 'dark' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[36px]">رادار تاریک</button>
-                    <button type="button" @click="setMapTheme('light')" :class="mapTheme === 'light' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[36px]">روز</button>
-                    <button type="button" @click="setMapTheme('satellite')" :class="mapTheme === 'satellite' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[36px]">ماهواره</button>
+                    <button type="button" @click="setMapTheme('dark')" :class="mapTheme === 'dark' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[40px]">رادار تاریک</button>
+                    <button type="button" @click="setMapTheme('light')" :class="mapTheme === 'light' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[40px]">روز</button>
+                    <button type="button" @click="setMapTheme('satellite')" :class="mapTheme === 'satellite' ? 'btn-warning text-slate-950 font-bold' : 'btn-ghost border border-base-300'" class="btn btn-xs min-h-[40px]">ماهواره</button>
                 </div>
             </div>
         </div>
@@ -299,8 +327,8 @@
                 <div class="flex-1 overflow-y-auto p-2.5 space-y-2">
                     <template x-if="visibleFlights.length === 0">
                         <div class="py-12 px-4 text-center space-y-1.5">
-                            <div class="text-xs font-bold text-base-content/70">هیچ پرواز فعالی با فیلتر انتخابی روی رادار نیست.</div>
-                            <div class="text-[11px] text-base-content/55">از صفحه «عملیات پرواز» خط جدید بسازید یا فیلتر را روی «همه» بگذارید.</div>
+                            <div class="text-xs font-bold text-base-content/75">هیچ پرواز فعالی با فیلتر انتخابی روی رادار نیست.</div>
+                            <div class="text-[11px] text-base-content/70">از صفحه «عملیات پرواز» خط جدید بسازید یا فیلتر را روی «همه» بگذارید.</div>
                         </div>
                     </template>
 
@@ -334,15 +362,18 @@
                             <div class="flex items-center justify-between gap-2 text-[11px]">
                                 <div class="min-w-0 truncate">
                                     <template x-if="fl.is_diverting">
-                                        <span class="font-black text-red-700 dark:text-rose-400" x-text="'🆘 تغییر مسیر اضطراری به ' + (fl.diverted_to_iata || 'جایگزین')"></span>
+                                        <span class="font-black text-red-700 dark:text-rose-400 inline-flex items-center gap-1">
+                                            <x-icon name="shield-alert" class="w-3.5 h-3.5 shrink-0" />
+                                            <span>تغییر مسیر اضطراری به <bdi dir="ltr" class="tabular-nums-ltr" x-text="fl.diverted_to_iata || 'جایگزین'"></bdi></span>
+                                        </span>
                                     </template>
                                     <template x-if="!fl.is_diverting && fl.is_returning">
-                                        <span class="font-black text-red-700 dark:text-rose-400" x-text="'↩ بازگشت به ' + fl.origin.city_fa + ' (' + fl.origin.iata + ')'"></span>
+                                        <span class="font-black text-red-700 dark:text-rose-400">↩ بازگشت به <span x-text="fl.origin.city_fa"></span> (<bdi dir="ltr" class="tabular-nums-ltr" x-text="fl.origin.iata"></bdi>)</span>
                                     </template>
                                     <template x-if="!fl.is_diverting && !fl.is_returning">
                                         <span class="font-bold text-base-content">
                                             <span class="route-code-ltr font-black text-amber-700 dark:text-amber-400" x-text="fl.origin.iata + ' → ' + fl.destination.iata"></span>
-                                            <span class="text-base-content/65 ms-1" x-text="fl.origin.city_fa + ' ← ' + fl.destination.city_fa"></span>
+                                            <span class="text-base-content/70 ms-1" x-text="fl.origin.city_fa + ' ← ' + fl.destination.city_fa"></span>
                                         </span>
                                     </template>
                                 </div>
@@ -357,18 +388,27 @@
                                 <span class="badge badge-xs font-bold"
                                       :class="(fl.emergency_type || fl.is_diverting || fl.is_returning) ? 'badge-error' : (fl.is_holding ? 'badge-warning text-slate-950' : (fl.status === 'boarding' ? 'badge-info' : (fl.status === 'offboarding' ? 'badge-success' : 'badge-ghost border border-base-300')))"
                                       x-text="fl.live_phase_fa || fl.status_fa"></span>
-                                <span class="badge badge-xs badge-ghost border border-base-300 tabular-nums-ltr" x-text="(fl.gs_kts ?? fl.live_speed_kts ?? 0) + ' kts'"></span>
+                                <span class="badge badge-xs badge-ghost border border-base-300 tabular-nums-ltr"><bdi dir="ltr" x-text="(fl.gs_kts ?? fl.live_speed_kts ?? 0) + ' kts'"></bdi></span>
                                 <template x-if="fl.emergency_type">
-                                    <span class="badge badge-xs badge-error font-black animate-pulse" x-text="'🆘 ' + (fl.squawk_code === '7700' ? 'MAYDAY 7700' : 'PAN-PAN')"></span>
+                                    <span class="badge badge-xs badge-error font-black animate-pulse gap-1">
+                                        <x-icon name="shield-alert" class="w-3 h-3 shrink-0" />
+                                        <bdi dir="ltr" x-text="fl.squawk_code === '7700' ? 'MAYDAY 7700' : 'PAN-PAN'"></bdi>
+                                    </span>
                                 </template>
                                 <template x-if="fl.tcas_active">
-                                    <span class="badge badge-xs badge-warning text-slate-950 font-black">⚠ TCAS</span>
+                                    <span class="badge badge-xs badge-warning text-slate-950 font-black gap-1">
+                                        <x-icon name="alert" class="w-3 h-3 shrink-0" />
+                                        <span>TCAS</span>
+                                    </span>
                                 </template>
                                 <template x-if="fl.is_holding">
-                                    <span class="badge badge-xs badge-warning text-slate-950 font-bold">🔄 HOLD</span>
+                                    <span class="badge badge-xs badge-warning text-slate-950 font-bold gap-1">
+                                        <x-icon name="compass" class="w-3 h-3 shrink-0" />
+                                        <span>HOLD</span>
+                                    </span>
                                 </template>
                                 <template x-if="fl.detour_distance_km > 0">
-                                    <span class="badge badge-xs badge-warning text-slate-950 font-black tabular-nums-ltr" x-text="'+' + fl.detour_distance_km + 'km'"></span>
+                                    <span class="badge badge-xs badge-warning text-slate-950 font-black tabular-nums-ltr"><bdi dir="ltr" x-text="'+' + fl.detour_distance_km + 'km'"></bdi></span>
                                 </template>
                             </div>
                         </button>
@@ -382,7 +422,7 @@
 
                 <!-- Clicked Diversion Airport Quick Info Chip -->
                 <div x-show="selectedDiversionPin && !selectedFlight && !selectedAirport" x-cloak
-                     class="absolute top-3 left-3 z-20 w-72 rounded-2xl bg-base-100/95 dark:bg-slate-950/95 border border-emerald-500/50 p-3.5 shadow-2xl text-xs space-y-2 backdrop-blur">
+                     class="absolute top-3 left-3 z-20 w-72 max-w-[calc(100%-1.5rem)] rounded-2xl bg-base-100/95 dark:bg-slate-950/95 border border-emerald-500/50 p-3.5 shadow-2xl text-xs space-y-2 backdrop-blur">
                     <template x-if="selectedDiversionPin">
                         <div>
                             <div class="flex items-center justify-between gap-2">
@@ -390,17 +430,23 @@
                                     <span class="badge badge-success badge-sm font-black tabular-nums-ltr" x-text="selectedDiversionPin.iata"></span>
                                     <span class="font-black text-base-content truncate" x-text="selectedDiversionPin.city_fa || selectedDiversionPin.name_fa"></span>
                                 </div>
-                                <button type="button" @click="selectedDiversionPin = null" class="btn btn-xs btn-ghost btn-circle">✕</button>
+                                <button type="button" @click="selectedDiversionPin = null" aria-label="بستن پنل فرودگاه جایگزین" class="btn btn-xs btn-ghost btn-circle min-h-[38px] min-w-[38px]">
+                                    <x-icon name="close" class="w-4 h-4" />
+                                </button>
                             </div>
-                            <div class="text-[11px] text-base-content/70 mt-1" x-text="selectedDiversionPin.name_fa + ' (' + selectedDiversionPin.icao + ') • ' + selectedDiversionPin.country_fa"></div>
+                            <div class="text-[11px] text-base-content/75 mt-1">
+                                <span x-text="selectedDiversionPin.name_fa"></span>
+                                (<bdi dir="ltr" class="tabular-nums-ltr" x-text="selectedDiversionPin.icao"></bdi>)
+                                • <span x-text="selectedDiversionPin.country_fa"></span>
+                            </div>
                             <div class="grid grid-cols-2 gap-1.5 mt-2 bg-base-200/70 rounded-lg p-2 text-[10.5px]">
-                                <div>باند: <strong class="tabular-nums-ltr" x-text="(selectedDiversionPin.runway_length_m || 0).toLocaleString() + ' m'"></strong></div>
-                                <div>ILS: <strong class="tabular-nums-ltr" x-text="selectedDiversionPin.ils_category || 'CAT_I'"></strong></div>
-                                <div>ارتفاع: <strong class="tabular-nums-ltr" x-text="(selectedDiversionPin.elevation_ft || 0) + ' ft'"></strong></div>
-                                <div>فرکانس برج: <strong class="tabular-nums-ltr" x-text="selectedDiversionPin.tower_freq || '118.100'"></strong></div>
+                                <div>باند: <strong class="tabular-nums-ltr"><bdi dir="ltr" x-text="(selectedDiversionPin.runway_length_m || 0).toLocaleString() + ' m'"></bdi></strong></div>
+                                <div>ILS: <strong class="tabular-nums-ltr"><bdi dir="ltr" x-text="(selectedDiversionPin.ils_category || 'CAT_I').replace(/_/g, ' ')"></bdi></strong></div>
+                                <div>ارتفاع: <strong class="tabular-nums-ltr"><bdi dir="ltr" x-text="(selectedDiversionPin.elevation_ft || 0) + ' ft'"></bdi></strong></div>
+                                <div>فرکانس برج: <strong class="tabular-nums-ltr"><bdi dir="ltr" x-text="selectedDiversionPin.tower_freq || '118.100'"></bdi></strong></div>
                             </div>
                             <template x-if="selectedDiversionPin.metar">
-                                <div dir="ltr" class="mt-2 font-mono text-[10px] bg-slate-900 text-emerald-300 px-2 py-1 rounded text-left truncate" x-text="selectedDiversionPin.metar.raw_metar || ('WIND ' + selectedDiversionPin.metar.wind_dir_deg + '°/' + selectedDiversionPin.metar.wind_kts + 'kt • ' + selectedDiversionPin.metar.surface)"></div>
+                                <div dir="ltr" class="mt-2 font-mono text-[10px] bg-slate-100 text-emerald-800 border border-slate-300 dark:bg-slate-900 dark:text-emerald-300 dark:border-slate-700 px-2 py-1 rounded text-left truncate" x-text="selectedDiversionPin.metar.raw_metar || ('WIND ' + selectedDiversionPin.metar.wind_dir_deg + '°/' + selectedDiversionPin.metar.wind_kts + 'kt • ' + selectedDiversionPin.metar.surface)"></div>
                             </template>
                         </div>
                     </template>
@@ -450,13 +496,16 @@
                             <template x-if="selectedFlight.emergency_type || selectedFlight.is_diverting">
                                 <div class="bg-red-600/20 border-b border-red-500/60 px-3.5 py-2.5 text-xs text-red-900 dark:text-rose-100 space-y-1">
                                     <div class="flex items-center justify-between gap-2">
-                                        <span class="font-black animate-pulse" x-text="'🆘 ' + (selectedFlight.squawk_code === '7700' ? 'MAYDAY 7700' : 'PAN-PAN') + ' — ' + (selectedFlight.emergency_type_fa || 'وضعیت اضطراری فعال')"></span>
+                                        <span class="font-black animate-pulse inline-flex items-center gap-1.5">
+                                            <x-icon name="shield-alert" class="w-4 h-4 shrink-0" />
+                                            <span><bdi dir="ltr" x-text="selectedFlight.squawk_code === '7700' ? 'MAYDAY 7700' : 'PAN-PAN'"></bdi> — <span x-text="selectedFlight.emergency_type_fa || 'وضعیت اضطراری فعال'"></span></span>
+                                        </span>
                                         <template x-if="selectedFlight.emergency_deadline_ms">
-                                            <span class="badge badge-error badge-sm font-black tabular-nums-ltr" x-text="'مهلت: ' + formatCountdown(Math.max(0, Math.round((selectedFlight.emergency_deadline_ms - nowTickMs) / 1000)))"></span>
+                                            <span class="badge badge-error badge-sm font-black tabular-nums-ltr">مهلت: <bdi dir="ltr" class="ms-1" x-text="formatCountdown(Math.max(0, Math.round((selectedFlight.emergency_deadline_ms - nowTickMs) / 1000)))"></bdi></span>
                                         </template>
                                     </div>
                                     <template x-if="selectedFlight.diverted_to_iata">
-                                        <div class="text-[11px] font-bold" x-text="'در حال تغییر مسیر اضطراری به فرودگاه ' + (selectedFlight.diverted_to_name_fa || '') + ' (' + selectedFlight.diverted_to_iata + ')'"></div>
+                                        <div class="text-[11px] font-bold">در حال تغییر مسیر اضطراری به فرودگاه <span x-text="selectedFlight.diverted_to_name_fa || ''"></span> (<bdi dir="ltr" class="tabular-nums-ltr" x-text="selectedFlight.diverted_to_iata"></bdi>)</div>
                                     </template>
                                 </div>
                             </template>
@@ -464,7 +513,10 @@
                             <!-- Holding Banner -->
                             <template x-if="selectedFlight.is_holding">
                                 <div class="bg-amber-500/20 border-b border-amber-500/50 px-3.5 py-2 text-xs text-amber-950 dark:text-amber-100 flex items-center justify-between gap-2">
-                                    <span class="font-black">🔄 در مدار انتظار (Holding Pattern)</span>
+                                    <span class="font-black inline-flex items-center gap-1.5">
+                                        <x-icon name="compass" class="w-4 h-4 shrink-0" />
+                                        <span>در مدار انتظار (Holding Pattern)</span>
+                                    </span>
                                     <template x-if="selectedFlight.holding_until_ms">
                                         <span class="badge badge-warning badge-xs text-slate-950 font-black tabular-nums-ltr" x-text="formatCountdown(Math.max(0, Math.round((selectedFlight.holding_until_ms - nowTickMs) / 1000)))"></span>
                                     </template>
@@ -474,8 +526,11 @@
                             <!-- TCAS Active Conflict Resolution Banner -->
                             <template x-if="selectedFlight.tcas_active">
                                 <div class="bg-amber-500/20 border-b border-amber-500/50 px-3.5 py-2 text-xs text-amber-950 dark:text-amber-200 space-y-0.5">
-                                    <div class="font-black">⚠ هشدار ضدبرخورد TCAS II فعال است</div>
-                                    <div class="text-[11px]" x-text="'جداسازی عمودی RVSM: ' + (selectedFlight.tcas_altitude_offset_ft >= 0 ? '+' : '') + selectedFlight.tcas_altitude_offset_ft + ' ft'"></div>
+                                    <div class="font-black inline-flex items-center gap-1.5">
+                                        <x-icon name="alert" class="w-4 h-4 shrink-0" />
+                                        <span>هشدار ضدبرخورد TCAS II فعال است</span>
+                                    </div>
+                                    <div class="text-[11px]">جداسازی عمودی RVSM: <bdi dir="ltr" class="tabular-nums-ltr font-bold" x-text="(selectedFlight.tcas_altitude_offset_ft >= 0 ? '+' : '') + selectedFlight.tcas_altitude_offset_ft + ' ft'"></bdi></div>
                                 </div>
                             </template>
 
@@ -491,12 +546,15 @@
                             <template x-if="selectedFlight.detour_distance_km > 0">
                                 <div class="bg-warning/15 border-b border-warning/35 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200 space-y-1">
                                     <div class="font-black flex items-center justify-between gap-2">
-                                        <span>⛔ دور زدن حریم هوایی بسته</span>
-                                        <span class="tabular-nums-ltr font-black" x-text="'+' + selectedFlight.detour_distance_km.toLocaleString() + ' km'"></span>
+                                        <span class="inline-flex items-center gap-1.5">
+                                            <x-icon name="ban" class="w-4 h-4 shrink-0" />
+                                            <span>دور زدن حریم هوایی بسته</span>
+                                        </span>
+                                        <bdi dir="ltr" class="tabular-nums-ltr font-black" x-text="'+' + selectedFlight.detour_distance_km.toLocaleString() + ' km'"></bdi>
                                     </div>
                                     <div class="text-[11px] flex flex-wrap gap-x-3 gap-y-0.5">
-                                        <span>سوخت اضافه: <strong class="tabular-nums-ltr" x-text="'$' + (selectedFlight.detour_fuel_cost || 0).toLocaleString()"></strong></span>
-                                        <span>زمان اضافه: <strong class="tabular-nums-ltr" x-text="'+' + (selectedFlight.detour_minutes || 0) + ' دقیقه'"></strong></span>
+                                        <span>سوخت اضافه: <strong class="tabular-nums-ltr"><bdi dir="ltr" x-text="'$' + (selectedFlight.detour_fuel_cost || 0).toLocaleString()"></bdi></strong></span>
+                                        <span>زمان اضافه: <strong class="tabular-nums-ltr"><bdi dir="ltr" x-text="'+' + (selectedFlight.detour_minutes || 0) + 'm'"></bdi></strong></span>
                                     </div>
                                 </div>
                             </template>
@@ -512,7 +570,7 @@
                                 <div class="flex items-center justify-between gap-2">
                                     <div class="text-center">
                                         <div class="text-lg font-black text-base-content tabular-nums-ltr" x-text="selectedFlight.origin.iata"></div>
-                                        <div class="text-[10px] text-base-content/65" x-text="selectedFlight.origin.city_fa"></div>
+                                        <div class="text-[10px] text-base-content/70" x-text="selectedFlight.origin.city_fa"></div>
                                         <template x-if="selectedFlight.active_runway_dep">
                                             <div class="text-[9.5px] font-bold text-amber-700 dark:text-amber-400 tabular-nums-ltr" x-text="'RWY ' + selectedFlight.active_runway_dep"></div>
                                         </template>
@@ -526,16 +584,16 @@
                                         <progress class="progress w-full h-2"
                                                   :class="(selectedFlight.emergency_type || selectedFlight.is_returning || selectedFlight.is_diverting) ? 'progress-error' : 'progress-warning'"
                                                   :value="selectedFlight.live_progress ?? 0" max="100"></progress>
-                                        <div class="text-[10px] text-base-content/60 text-center mt-1 tabular-nums-ltr flex items-center justify-center gap-2">
-                                            <span x-text="selectedFlight.distance_km.toLocaleString() + ' km'"></span>
+                                        <div class="text-[10px] text-base-content/70 text-center mt-1 tabular-nums-ltr flex items-center justify-center gap-2">
+                                            <bdi dir="ltr" x-text="selectedFlight.distance_km.toLocaleString() + ' km'"></bdi>
                                             <template x-if="selectedFlight.assigned_gate_code">
-                                                <span class="badge badge-xs badge-ghost border border-base-300" x-text="'گیت ' + selectedFlight.assigned_gate_code"></span>
+                                                <span class="badge badge-xs badge-ghost border border-base-300">گیت <bdi dir="ltr" class="ms-1" x-text="selectedFlight.assigned_gate_code"></bdi></span>
                                             </template>
                                         </div>
                                     </div>
                                     <div class="text-center">
                                         <div class="text-lg font-black text-base-content tabular-nums-ltr" x-text="selectedFlight.diverted_to_iata || selectedFlight.destination.iata"></div>
-                                        <div class="text-[10px] text-base-content/65" x-text="selectedFlight.diverted_to_name_fa || selectedFlight.destination.city_fa"></div>
+                                        <div class="text-[10px] text-base-content/70" x-text="selectedFlight.diverted_to_name_fa || selectedFlight.destination.city_fa"></div>
                                         <template x-if="selectedFlight.active_runway_arr">
                                             <div class="text-[9.5px] font-bold text-sky-700 dark:text-cyan-400 tabular-nums-ltr" x-text="'RWY ' + selectedFlight.active_runway_arr"></div>
                                         </template>
@@ -553,30 +611,31 @@
                                 <!-- Upgraded 4D Live Aviation Telemetry HUD -->
                                 <div class="grid grid-cols-3 gap-1.5">
                                     <div class="bg-base-200/80 rounded-xl p-2 text-center border border-base-300">
-                                        <div class="text-[9.5px] text-base-content/65">ارتفاع (ALT)</div>
-                                        <div class="font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr" x-text="(selectedFlight.live_altitude_ft ?? 0).toLocaleString() + ' ft'"></div>
+                                        <div class="text-[9.5px] text-base-content/70">ارتفاع (ALT)</div>
+                                        <div class="font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr" x-text="(selectedFlight.live_altitude_ft ?? 0).toLocaleString() + ' ft'"></bdi></div>
                                     </div>
                                     <div class="bg-base-200/80 rounded-xl p-2 text-center border border-base-300">
-                                        <div class="text-[9.5px] text-base-content/65">نرخ عمودی (V/S)</div>
+                                        <div class="text-[9.5px] text-base-content/70">نرخ عمودی (V/S)</div>
                                         <div class="font-black tabular-nums-ltr"
-                                             :class="(selectedFlight.vs_fpm ?? 0) > 50 ? 'text-emerald-700 dark:text-emerald-400' : ((selectedFlight.vs_fpm ?? 0) < -50 ? 'text-orange-700 dark:text-orange-400' : 'text-base-content')"
-                                             x-text="((selectedFlight.vs_fpm ?? 0) > 0 ? '+' : '') + (selectedFlight.vs_fpm ?? 0) + ' fpm'"></div>
+                                             :class="(selectedFlight.vs_fpm ?? 0) > 50 ? 'text-emerald-700 dark:text-emerald-400' : ((selectedFlight.vs_fpm ?? 0) < -50 ? 'text-orange-700 dark:text-orange-400' : 'text-base-content')">
+                                            <bdi dir="ltr" x-text="((selectedFlight.vs_fpm ?? 0) > 0 ? '+' : '') + (selectedFlight.vs_fpm ?? 0) + ' fpm'"></bdi>
+                                        </div>
                                     </div>
                                     <div class="bg-base-200/80 rounded-xl p-2 text-center border border-base-300">
-                                        <div class="text-[9.5px] text-base-content/65">سرعت Mach</div>
-                                        <div class="font-black text-purple-700 dark:text-purple-400 tabular-nums-ltr" x-text="(isSelectedFlightOnGround() && (selectedFlight.gs_kts ?? selectedFlight.live_speed_kts ?? 0) < 15) ? '—' : ('M ' + Number(selectedFlight.mach || 0).toFixed(2))"></div>
+                                        <div class="text-[9.5px] text-base-content/70">سرعت Mach</div>
+                                        <div class="font-black text-purple-700 dark:text-purple-400 tabular-nums-ltr"><bdi dir="ltr" x-text="(isSelectedFlightOnGround() && (selectedFlight.gs_kts ?? selectedFlight.live_speed_kts ?? 0) < 15) ? '—' : ('M ' + Number(selectedFlight.mach || 0).toFixed(2))"></bdi></div>
                                     </div>
                                     <div class="bg-base-200/80 rounded-xl p-2 text-center border border-base-300">
-                                        <div class="text-[9.5px] text-base-content/65">IAS / TAS</div>
-                                        <div class="font-bold text-base-content tabular-nums-ltr text-[11px]" x-text="(isSelectedFlightOnGround() && (selectedFlight.gs_kts ?? selectedFlight.live_speed_kts ?? 0) < 15) ? '— / —' : ((selectedFlight.ias_kts ?? 0) + ' / ' + (selectedFlight.tas_kts ?? 0))"></div>
+                                        <div class="text-[9.5px] text-base-content/70">IAS / TAS</div>
+                                        <div class="font-bold text-base-content tabular-nums-ltr text-[11px]"><bdi dir="ltr" x-text="(isSelectedFlightOnGround() && (selectedFlight.gs_kts ?? selectedFlight.live_speed_kts ?? 0) < 15) ? '— / —' : ((selectedFlight.ias_kts ?? 0) + ' / ' + (selectedFlight.tas_kts ?? 0))"></bdi></div>
                                     </div>
                                     <div class="bg-base-200/80 rounded-xl p-2 text-center border border-base-300">
-                                        <div class="text-[9.5px] text-base-content/65">سرعت زمینی (GS)</div>
-                                        <div class="font-black text-sky-700 dark:text-cyan-400 tabular-nums-ltr" x-text="(selectedFlight.gs_kts ?? selectedFlight.live_speed_kts ?? 0) + ' kts'"></div>
+                                        <div class="text-[9.5px] text-base-content/70">سرعت زمینی (GS)</div>
+                                        <div class="font-black text-sky-700 dark:text-cyan-400 tabular-nums-ltr"><bdi dir="ltr" x-text="(selectedFlight.gs_kts ?? selectedFlight.live_speed_kts ?? 0) + ' kts'"></bdi></div>
                                     </div>
                                     <div class="bg-base-200/80 rounded-xl p-2 text-center border border-base-300">
-                                        <div class="text-[9.5px] text-base-content/65" x-text="isSelectedFlightOnGround() ? 'باد سطحی METAR' : 'باد / Bank'"></div>
-                                        <div class="font-bold text-base-content tabular-nums-ltr text-[10.5px]" x-text="formatWindOrBank(selectedFlight)"></div>
+                                        <div class="text-[9.5px] text-base-content/70" x-text="isSelectedFlightOnGround() ? 'باد سطحی METAR' : 'باد / Bank'"></div>
+                                        <div class="font-bold text-base-content tabular-nums-ltr text-[10.5px]"><bdi dir="ltr" x-text="formatWindOrBank(selectedFlight)"></bdi></div>
                                     </div>
                                 </div>
 
@@ -585,9 +644,12 @@
                                     <div class="rounded-xl p-2.5 border space-y-1.5"
                                          :class="selectedFlight.fuel.is_mayday ? 'bg-error/15 border-error/60' : (selectedFlight.fuel.is_low ? 'bg-warning/15 border-warning/50' : 'bg-base-200/70 border-base-300')">
                                         <div class="flex items-center justify-between gap-2">
-                                            <span class="font-black text-[11px]"
+                                            <span class="font-black text-[11px] inline-flex items-center gap-1"
                                                   :class="selectedFlight.fuel.is_mayday ? 'text-red-700 dark:text-rose-400 animate-pulse' : 'text-base-content'">
-                                                <span x-text="selectedFlight.fuel.is_mayday ? '🆘 MAYDAY FUEL — اضطراری سوخت!' : 'سوخت باقیمانده باک'"></span>
+                                                <template x-if="selectedFlight.fuel.is_mayday">
+                                                    <x-icon name="shield-alert" class="w-3.5 h-3.5 shrink-0" />
+                                                </template>
+                                                <span x-text="selectedFlight.fuel.is_mayday ? 'MAYDAY FUEL — اضطراری سوخت!' : 'سوخت باقیمانده باک'"></span>
                                             </span>
                                             <span class="font-black text-xs tabular-nums-ltr"
                                                   :class="selectedFlight.fuel.is_mayday ? 'text-red-700 dark:text-rose-400' : (selectedFlight.fuel.is_low ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400')"
@@ -597,8 +659,8 @@
                                                   :class="selectedFlight.fuel.is_mayday ? 'progress-error' : (selectedFlight.fuel.is_low ? 'progress-warning' : 'progress-success')"
                                                   :value="selectedFlight.fuel.remaining_pct" max="100"></progress>
                                         <div class="flex items-center justify-between gap-2 text-[10px] text-base-content/75 flex-wrap">
-                                            <span class="tabular-nums-ltr font-bold" x-text="selectedFlight.fuel.remaining_kg.toLocaleString() + ' / ' + selectedFlight.fuel.loaded_kg.toLocaleString() + ' kg'"></span>
-                                            <span class="tabular-nums-ltr" x-text="'مداومت ~' + selectedFlight.fuel.endurance_game_minutes + 'm'"></span>
+                                            <bdi dir="ltr" class="tabular-nums-ltr font-bold" x-text="selectedFlight.fuel.remaining_kg.toLocaleString() + ' / ' + selectedFlight.fuel.loaded_kg.toLocaleString() + ' kg'"></bdi>
+                                            <span>مداومت <bdi dir="ltr" class="tabular-nums-ltr font-bold" x-text="'~' + selectedFlight.fuel.endurance_game_minutes + 'm'"></bdi></span>
                                         </div>
                                     </div>
                                 </template>
@@ -607,14 +669,14 @@
                                 <div class="bg-base-200/60 rounded-xl p-2.5 border border-base-300 flex items-center justify-between gap-2">
                                     <template x-if="selectedFlight.flight_mode === 'cargo'">
                                         <div class="w-full flex items-center justify-between">
-                                            <span class="text-[11px] text-base-content/70">محموله باری (CARGO خالص)</span>
-                                            <strong class="font-black text-orange-700 dark:text-orange-400 tabular-nums-ltr" x-text="selectedFlight.cargo_kg.toLocaleString() + ' / ' + selectedFlight.cargo_cap_kg.toLocaleString() + ' kg'"></strong>
+                                            <span class="text-[11px] text-base-content/75">محموله باری (CARGO خالص)</span>
+                                            <strong class="font-black text-orange-700 dark:text-orange-400 tabular-nums-ltr"><bdi dir="ltr" x-text="selectedFlight.cargo_kg.toLocaleString() + ' / ' + selectedFlight.cargo_cap_kg.toLocaleString() + ' kg'"></bdi></strong>
                                         </div>
                                     </template>
                                     <template x-if="selectedFlight.flight_mode !== 'cargo'">
                                         <div class="w-full flex items-center justify-between">
-                                            <span class="text-[11px] text-base-content/70" x-text="selectedFlight.service_tier === 'vip' ? 'مسافران VIP اختصاصی' : 'مسافران (صرفاً مسافری)'"></span>
-                                            <strong class="font-black text-sky-700 dark:text-cyan-400 tabular-nums-ltr" x-text="selectedFlight.pax + ' / ' + selectedFlight.seat_cap + (selectedFlight.transit_pax > 0 ? ' (+' + selectedFlight.transit_pax + ' TR)' : '')"></strong>
+                                            <span class="text-[11px] text-base-content/75" x-text="selectedFlight.service_tier === 'vip' ? 'مسافران VIP اختصاصی' : 'مسافران (صرفاً مسافری)'"></span>
+                                            <strong class="font-black text-sky-700 dark:text-cyan-400 tabular-nums-ltr"><bdi dir="ltr" x-text="selectedFlight.pax + ' / ' + selectedFlight.seat_cap + (selectedFlight.transit_pax > 0 ? ' (+' + selectedFlight.transit_pax + ' TR)' : '')"></bdi></strong>
                                         </div>
                                     </template>
                                 </div>
@@ -623,9 +685,15 @@
                                 <template x-if="selectedFlight.is_mine && !canCommandSelectedFlight() && !['landed', 'cancelled', 'crashed'].includes(selectedFlight.status)">
                                     <div class="rounded-xl border border-base-300 bg-base-200/75 px-3 py-2.5 text-[11px] text-base-content/80 space-y-1">
                                         <div class="font-black text-base-content flex items-center gap-1.5">
-                                            <span x-text="matchIsPaused ? '⏸ مسابقه متوقف‌شده (PAUSED)' : '🛬 عملیات زمینی فعال — فرمان‌های هوایی قفل هستند'"></span>
+                                            <template x-if="matchIsPaused">
+                                                <x-icon name="lock" class="w-3.5 h-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+                                            </template>
+                                            <template x-if="!matchIsPaused">
+                                                <x-icon name="runway" class="w-3.5 h-3.5 shrink-0 text-sky-700 dark:text-cyan-400" />
+                                            </template>
+                                            <span x-text="matchIsPaused ? 'مسابقه متوقف‌شده (PAUSED)' : 'عملیات زمینی فعال — فرمان‌های هوایی قفل هستند'"></span>
                                         </div>
-                                        <p class="leading-relaxed text-[10.5px] text-base-content/70"
+                                        <p class="leading-relaxed text-[10.5px] text-base-content/75"
                                            x-text="matchIsPaused
                                                ? 'تا زمان ادامه مسابقه، ارسال دستورات پروازی و برج مراقبت غیرفعال است.'
                                                : ('وضعیت فعلی: ' + (selectedFlight.live_phase_fa || selectedFlight.status_fa) + '. پنل فرماندهی خلبان (صعود FL، سرعت، DCT، طوفان و اضطرار) بلافاصله پس از برخاستن از باند در هوا فعال می‌شود.')">
@@ -637,11 +705,15 @@
                                 <template x-if="canCommandSelectedFlight()">
                                     <div data-tour="pilot-command-deck" class="rounded-xl border border-sky-500/45 bg-sky-500/5 p-3 space-y-2.5">
                                         <div class="flex items-center justify-between gap-2 flex-wrap">
-                                            <span class="font-black text-[11px] text-sky-700 dark:text-cyan-400">🎛 پنل فرماندهی خلبان (Pilot Command Deck)</span>
+                                            <span class="font-black text-[11px] text-sky-700 dark:text-cyan-400 inline-flex items-center gap-1.5">
+                                                <x-icon name="compass" class="w-3.5 h-3.5 shrink-0" />
+                                                <span>پنل فرماندهی خلبان (Pilot Command Deck)</span>
+                                            </span>
                                             <div class="flex items-center gap-1">
-                                                <span class="badge badge-xs badge-ghost border border-base-300 font-bold tabular-nums-ltr"
-                                                      x-text="'FL' + Math.round(currentCruiseAltFt() / 100) + ' / سقف FL' + Math.round(maxCruiseAltFt() / 100)"></span>
-                                                <span class="badge badge-xs badge-info font-bold tabular-nums-ltr" x-text="'HDG ' + (selectedFlight.live_heading ?? selectedFlight.bearing) + '°'"></span>
+                                                <span class="badge badge-xs badge-ghost border border-base-300 font-bold tabular-nums-ltr">
+                                                    <bdi dir="ltr" x-text="'FL' + Math.round(currentCruiseAltFt() / 100) + ' / MAX FL' + Math.round(maxCruiseAltFt() / 100)"></bdi>
+                                                </span>
+                                                <span class="badge badge-xs badge-info font-bold tabular-nums-ltr"><bdi dir="ltr" x-text="'HDG ' + (selectedFlight.live_heading ?? selectedFlight.bearing) + '°'"></bdi></span>
                                             </div>
                                         </div>
 
@@ -651,45 +723,51 @@
                                                     :disabled="cmdBusy || !canStepClimbUp() || commandCooldown('step_climb_fl') > 0 || isCommandPending('step_climb_fl')"
                                                     @click="sendStepClimb(2000)"
                                                     :title="canStepClimbUp() ? 'درخواست صعود ۲۰۰۰ فوت به برج مراقبت' : ('به سقف پروازی FL' + Math.round(maxCruiseAltFt() / 100) + ' رسیده‌اید')"
-                                                    class="btn btn-xs btn-outline border-sky-500/50 text-sky-700 dark:text-cyan-300 font-bold min-h-[32px]">
+                                                    class="btn btn-xs btn-outline border-sky-500/50 text-sky-700 dark:text-cyan-300 font-bold min-h-[38px]">
                                                 <span x-text="commandCooldown('step_climb_fl') > 0 ? ('▲ صعود (' + commandCooldown('step_climb_fl') + 's)') : (!canStepClimbUp() ? '▲ در سقف FL' : '▲ صعود FL (+2000ft)')"></span>
                                             </button>
                                             <button type="button"
                                                     :disabled="cmdBusy || !canStepClimbDown() || commandCooldown('step_climb_fl') > 0 || isCommandPending('step_climb_fl')"
                                                     @click="sendStepClimb(-2000)"
                                                     :title="canStepClimbDown() ? 'درخواست نزول ۲۰۰۰ فوت به برج مراقبت' : ('در حداقل ارتفاع کروز FL' + Math.round(minCruiseAltFt() / 100) + ' هستید')"
-                                                    class="btn btn-xs btn-outline border-sky-500/50 text-sky-700 dark:text-cyan-300 font-bold min-h-[32px]">
+                                                    class="btn btn-xs btn-outline border-sky-500/50 text-sky-700 dark:text-cyan-300 font-bold min-h-[38px]">
                                                 <span x-text="commandCooldown('step_climb_fl') > 0 ? ('▼ نزول (' + commandCooldown('step_climb_fl') + 's)') : (!canStepClimbDown() ? '▼ حداقل FL' : '▼ نزول FL (-2000ft)')"></span>
                                             </button>
                                         </div>
 
                                         <!-- 3-Mode Non-Compounding Speed Selector (ECON / Normal / High Speed) -->
                                         <div class="space-y-1">
-                                            <div class="flex items-center justify-between text-[10px] text-base-content/70">
+                                            <div class="flex items-center justify-between text-[10px] text-base-content/75">
                                                 <span class="font-bold">حالت سرعت کروز (بدون اثر ترکیبی)</span>
-                                                <span class="tabular-nums-ltr font-bold" x-show="commandCooldown('speed_change') > 0" x-text="'کول‌داون ' + commandCooldown('speed_change') + 's'"></span>
+                                                <span class="tabular-nums-ltr font-bold" x-show="commandCooldown('speed_change') > 0">کول‌داون <bdi dir="ltr" x-text="commandCooldown('speed_change') + 's'"></bdi></span>
                                             </div>
-                                            <div class="grid grid-cols-3 gap-1">
+                                            <div class="grid grid-cols-3 gap-1.5">
                                                 <button type="button"
                                                         :disabled="cmdBusy || activeSpeedMode() === 'econ' || commandCooldown('speed_change') > 0 || isCommandPending('speed_change')"
+                                                        :aria-pressed="activeSpeedMode() === 'econ'"
                                                         @click="sendPilotAtcRequest('speed_change', { speed_mode: 'econ' })"
-                                                        :class="activeSpeedMode() === 'econ' ? 'btn-success font-black' : 'btn-outline border-base-300 font-bold'"
-                                                        class="btn btn-xs min-h-[32px]">
-                                                    🍃 ECON
+                                                        :class="activeSpeedMode() === 'econ' ? 'bg-emerald-700 text-white border-emerald-700 dark:bg-emerald-500 dark:text-slate-950 dark:border-emerald-400 font-black disabled:opacity-100 disabled:bg-emerald-700 disabled:text-white dark:disabled:bg-emerald-500 dark:disabled:text-slate-950' : 'btn-outline border-base-300 text-base-content font-bold'"
+                                                        class="btn btn-xs min-h-[38px] gap-1">
+                                                    <x-icon name="sparkles" class="w-3.5 h-3.5 shrink-0" />
+                                                    <span>ECON</span>
                                                 </button>
                                                 <button type="button"
                                                         :disabled="cmdBusy || activeSpeedMode() === 'normal' || commandCooldown('speed_change') > 0 || isCommandPending('speed_change')"
+                                                        :aria-pressed="activeSpeedMode() === 'normal'"
                                                         @click="sendPilotAtcRequest('speed_change', { speed_mode: 'normal' })"
-                                                        :class="activeSpeedMode() === 'normal' ? 'btn-info font-black' : 'btn-outline border-base-300 font-bold'"
-                                                        class="btn btn-xs min-h-[32px]">
-                                                    ⚖️ عادی
+                                                        :class="activeSpeedMode() === 'normal' ? 'bg-sky-700 text-white border-sky-700 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-400 font-black disabled:opacity-100 disabled:bg-sky-700 disabled:text-white dark:disabled:bg-sky-500 dark:disabled:text-slate-950' : 'btn-outline border-base-300 text-base-content font-bold'"
+                                                        class="btn btn-xs min-h-[38px] gap-1">
+                                                    <x-icon name="scale" class="w-3.5 h-3.5 shrink-0" />
+                                                    <span>عادی</span>
                                                 </button>
                                                 <button type="button"
                                                         :disabled="cmdBusy || activeSpeedMode() === 'high_speed' || commandCooldown('speed_change') > 0 || isCommandPending('speed_change')"
+                                                        :aria-pressed="activeSpeedMode() === 'high_speed'"
                                                         @click="sendPilotAtcRequest('speed_change', { speed_mode: 'high_speed' })"
-                                                        :class="activeSpeedMode() === 'high_speed' ? 'btn-warning text-slate-950 font-black' : 'btn-outline border-amber-500/50 text-amber-700 dark:text-amber-300 font-bold'"
-                                                        class="btn btn-xs min-h-[32px]">
-                                                    ⚡ سریع
+                                                        :class="activeSpeedMode() === 'high_speed' ? 'bg-amber-600 text-white border-amber-600 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-300 font-black disabled:opacity-100 disabled:bg-amber-600 disabled:text-white dark:disabled:bg-amber-400 dark:disabled:text-slate-950' : 'btn-outline border-amber-500/50 text-amber-700 dark:text-amber-300 font-bold'"
+                                                        class="btn btn-xs min-h-[38px] gap-1">
+                                                    <x-icon name="fast-forward" class="w-3.5 h-3.5 shrink-0" />
+                                                    <span>سریع</span>
                                                 </button>
                                             </div>
                                         </div>
@@ -700,29 +778,32 @@
                                                     :disabled="cmdBusy || Boolean(selectedFlight.is_direct_already) || commandCooldown('direct_to') > 0 || isCommandPending('direct_to')"
                                                     @click="sendPilotAtcRequest('direct_to', {})"
                                                     :title="selectedFlight.is_direct_already ? 'مسیر پرواز همین الان مستقیم است' : 'درخواست مسیر مستقیم به مقصد'"
-                                                    class="btn btn-xs btn-outline border-emerald-500/50 text-emerald-700 dark:text-emerald-300 font-bold min-h-[32px]">
-                                                <span x-text="commandCooldown('direct_to') > 0 ? ('↗ DCT (' + commandCooldown('direct_to') + 's)') : (selectedFlight.is_direct_already ? '✓ مسیر مستقیم است' : '↗ مسیر مستقیم (DCT)')"></span>
+                                                    class="btn btn-xs btn-outline border-emerald-500/50 text-emerald-700 dark:text-emerald-300 font-bold min-h-[38px] gap-1">
+                                                <x-icon name="arrow-right" class="w-3.5 h-3.5 shrink-0" />
+                                                <span x-text="commandCooldown('direct_to') > 0 ? ('DCT (' + commandCooldown('direct_to') + 's)') : (selectedFlight.is_direct_already ? 'مسیر مستقیم است' : 'مسیر مستقیم (DCT)')"></span>
                                             </button>
                                             <button type="button"
                                                     :disabled="cmdBusy || !selectedFlight.is_storm_ahead || commandCooldown('weather_deviation') > 0 || isCommandPending('weather_deviation')"
                                                     @click="sendPilotAtcRequest('weather_deviation', {})"
                                                     :title="selectedFlight.is_storm_ahead ? 'دور زدن سلول طوفان پیش‌رو' : 'سلول طوفانی در مسیر پیش‌رو وجود ندارد'"
-                                                    class="btn btn-xs btn-outline border-purple-500/50 text-purple-700 dark:text-purple-300 font-bold min-h-[32px]">
-                                                <span x-text="commandCooldown('weather_deviation') > 0 ? ('⛈ طوفان (' + commandCooldown('weather_deviation') + 's)') : (!selectedFlight.is_storm_ahead ? '⛈ طوفانی در مسیر نیست' : '⛈ انحراف از طوفان')"></span>
+                                                    class="btn btn-xs btn-outline border-purple-500/50 text-purple-700 dark:text-purple-300 font-bold min-h-[38px] gap-1">
+                                                <x-icon name="alert" class="w-3.5 h-3.5 shrink-0" />
+                                                <span x-text="commandCooldown('weather_deviation') > 0 ? ('طوفان (' + commandCooldown('weather_deviation') + 's)') : (!selectedFlight.is_storm_ahead ? 'طوفانی در مسیر نیست' : 'انحراف از طوفان')"></span>
                                             </button>
                                             <button type="button"
                                                     :disabled="cmdBusy || Boolean(selectedFlight.has_priority_approach) || Number(selectedFlight.live_progress ?? 0) < 45 || commandCooldown('priority_approach') > 0 || isCommandPending('priority_approach')"
                                                     @click="sendPilotAtcRequest('priority_approach', {})"
                                                     :title="selectedFlight.has_priority_approach ? 'اولویت فرود قبلاً فعال شده است' : (Number(selectedFlight.live_progress ?? 0) < 45 ? 'از پیشرفت ۴۵٪ پرواز به بعد قابل درخواست است' : 'درخواست اولویت تقرب و اسلات فرود')"
-                                                    class="btn btn-xs font-bold min-h-[32px]"
-                                                    :class="[selectedFlight.has_priority_approach ? 'btn-success font-black' : 'btn-outline border-amber-500/50 text-amber-700 dark:text-amber-300', selectedFlight.status === 'holding' ? '' : 'col-span-2']">
-                                                <span x-text="selectedFlight.has_priority_approach ? '✓ اولویت فرود فعال' : (Number(selectedFlight.live_progress ?? 0) < 45 ? '🛬 اولویت فرود (از ۴۵٪)' : (commandCooldown('priority_approach') > 0 ? ('🛬 اولویت (' + commandCooldown('priority_approach') + 's)') : '🛬 درخواست اولویت فرود (Priority)'))"></span>
+                                                    class="btn btn-xs font-bold min-h-[38px] gap-1"
+                                                    :class="[selectedFlight.has_priority_approach ? 'bg-emerald-700 text-white border-emerald-700 dark:bg-emerald-500 dark:text-slate-950 font-black disabled:opacity-100 disabled:bg-emerald-700 disabled:text-white dark:disabled:bg-emerald-500 dark:disabled:text-slate-950' : 'btn-outline border-amber-500/50 text-amber-700 dark:text-amber-300', selectedFlight.status === 'holding' ? '' : 'col-span-2']">
+                                                <x-icon name="runway" class="w-3.5 h-3.5 shrink-0" />
+                                                <span x-text="selectedFlight.has_priority_approach ? 'اولویت فرود فعال است' : (Number(selectedFlight.live_progress ?? 0) < 45 ? 'اولویت فرود (از ۴۵٪)' : (commandCooldown('priority_approach') > 0 ? ('اولویت (' + commandCooldown('priority_approach') + 's)') : 'درخواست اولویت فرود (Priority)'))"></span>
                                             </button>
                                             <template x-if="selectedFlight.status === 'holding'">
                                                 <button type="button"
                                                         :disabled="cmdBusy || commandCooldown('holding_release') > 0 || isCommandPending('holding_release')"
                                                         @click="sendPilotAtcRequest('holding_release', {})"
-                                                        class="btn btn-xs btn-warning text-slate-950 font-black min-h-[32px]">
+                                                        class="btn btn-xs btn-warning text-slate-950 font-black min-h-[38px]">
                                                     خروج از هولدینگ
                                                 </button>
                                             </template>
@@ -732,23 +813,24 @@
                                         <div class="pt-2 border-t border-error/30 space-y-2">
                                             <button type="button" @click="toggleDiversionPanel()"
                                                     :class="diversionPanelOpen ? 'btn-error font-black' : 'btn-outline btn-error font-black'"
-                                                    class="btn btn-xs btn-block min-h-[34px]">
-                                                <span x-text="diversionPanelOpen ? 'بستن پنل اضطراری و فرودگاه‌های جایگزین ▲' : '🆘 اعلام PAN-PAN / MAYDAY و فرود اضطراری ▼'"></span>
+                                                    class="btn btn-xs btn-block min-h-[40px] gap-1.5">
+                                                <x-icon name="shield-alert" class="w-4 h-4 shrink-0" />
+                                                <span x-text="diversionPanelOpen ? 'بستن پنل اضطراری و فرودگاه‌های جایگزین ▲' : 'اعلام PAN-PAN / MAYDAY و فرود اضطراری ▼'"></span>
                                             </button>
 
                                             <div x-show="diversionPanelOpen" x-cloak class="space-y-2 pt-1">
                                                 <div>
-                                                    <label class="text-[10.5px] font-bold text-base-content/75 block mb-1">نوع وضعیت اضطراری (ICAO)</label>
-                                                    <select x-model="selectedEmergencyType" @change="loadDiversionOptions()"
-                                                            class="select select-bordered select-xs w-full bg-base-100 min-h-[34px]">
+                                                    <label for="emergency_type_select" class="text-[10.5px] font-bold text-base-content/80 block mb-1">نوع وضعیت اضطراری (ICAO)</label>
+                                                    <select id="emergency_type_select" name="emergency_type" x-model="selectedEmergencyType" @change="loadDiversionOptions()"
+                                                            class="select select-bordered select-xs w-full bg-base-100 min-h-[38px]">
                                                         <template x-for="et in availableEmergencyTypes()" :key="et.value">
-                                                            <option :value="et.value" x-text="(et.is_mayday ? '🆘 MAYDAY — ' : '⚠ PAN-PAN — ') + et.label_fa"></option>
+                                                            <option :value="et.value" x-text="(et.is_mayday ? 'MAYDAY — ' : 'PAN-PAN — ') + et.label_fa"></option>
                                                         </template>
                                                     </select>
                                                 </div>
 
                                                 <template x-if="diversionLoading">
-                                                    <div class="py-3 text-center text-[11px] text-base-content/70 flex items-center justify-center gap-2">
+                                                    <div class="py-3 text-center text-[11px] text-base-content/75 flex items-center justify-center gap-2">
                                                         <span class="loading loading-spinner loading-xs"></span>
                                                         <span>در حال اسکن ۲۰ هاب و ۷۷ فرودگاه جایگزین...</span>
                                                     </div>
@@ -769,33 +851,37 @@
                                                                             <span class="badge badge-xs badge-ghost">ETOPS</span>
                                                                         </template>
                                                                     </div>
-                                                                    <span class="tabular-nums-ltr font-bold shrink-0" x-text="opt.distance_km + ' km • ' + opt.eta_game_minutes + 'm'"></span>
+                                                                    <bdi dir="ltr" class="tabular-nums-ltr font-bold shrink-0" x-text="opt.distance_km + ' km • ' + opt.eta_game_minutes + 'm'"></bdi>
                                                                 </div>
 
                                                                 <div class="grid grid-cols-2 gap-1 text-[10px]">
                                                                     <div :class="opt.is_fuel_reachable ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400'">
-                                                                        سوخت در مقصد: <strong class="tabular-nums-ltr" x-text="opt.fuel_remaining_at_dest_kg.toLocaleString() + ' kg'"></strong>
+                                                                        سوخت در مقصد: <strong class="tabular-nums-ltr"><bdi dir="ltr" x-text="opt.fuel_remaining_at_dest_kg.toLocaleString() + ' kg'"></bdi></strong>
                                                                     </div>
                                                                     <div :class="opt.is_runway_suitable ? 'text-emerald-700 dark:text-emerald-400' : (opt.is_runway_marginal ? 'text-amber-700 dark:text-amber-400' : 'text-red-700 dark:text-rose-400')">
-                                                                        باند: <strong class="tabular-nums-ltr" x-text="opt.runway_length_m + ' / ' + opt.required_runway_m + 'm'"></strong>
+                                                                        باند: <strong class="tabular-nums-ltr"><bdi dir="ltr" x-text="opt.runway_length_m + ' / ' + opt.required_runway_m + 'm'"></bdi></strong>
                                                                     </div>
                                                                 </div>
 
                                                                 <div class="flex items-center justify-between gap-1 text-[10px] text-base-content/75 flex-wrap">
-                                                                    <span class="tabular-nums-ltr" x-text="(opt.metar ? (opt.metar.surface + ' • ' + opt.metar.wind_kts + 'kt • ' + (opt.metar.visibility_m || 9999) + 'm') : '') + ' • ' + opt.ils_category"></span>
+                                                                    <bdi dir="ltr" class="tabular-nums-ltr" x-text="(opt.metar ? (opt.metar.surface + ' • ' + opt.metar.wind_kts + 'kt • ' + (opt.metar.visibility_m || 9999) + 'm') : '') + ' • ' + (opt.ils_category || '').replace(/_/g, ' ')"></bdi>
                                                                     <span class="font-bold" x-text="opt.suitability_label_fa"></span>
                                                                 </div>
 
                                                                 <template x-if="opt.icao_mayday_override">
-                                                                    <div class="text-[9.5px] font-bold text-amber-700 dark:text-amber-400">⚖ اولویت بشردوستانه ICAO MAYDAY فعال است</div>
+                                                                    <div class="text-[9.5px] font-bold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1">
+                                                                        <x-icon name="scale" class="w-3 h-3 shrink-0" />
+                                                                        <span>اولویت بشردوستانه ICAO MAYDAY فعال است</span>
+                                                                    </div>
                                                                 </template>
 
                                                                 <button type="button"
                                                                         :disabled="cmdBusy || opt.notam_is_physical_hazard"
                                                                         @click="declareEmergencyDivert(opt)"
                                                                         :class="isSelectedEmergencyMayday() ? 'btn-error' : 'btn-warning text-slate-950'"
-                                                                        class="btn btn-xs btn-block font-black min-h-[30px]">
-                                                                    <span x-text="opt.notam_is_physical_hazard ? 'غیرقابل فرود (خطر فیزیکی)' : ((isSelectedEmergencyMayday() ? '🆘 اعلام MAYDAY 7700' : '⚠ اعلام PAN-PAN') + ' ← فرود در ' + opt.iata)"></span>
+                                                                        class="btn btn-xs btn-block font-black min-h-[38px] gap-1">
+                                                                    <x-icon name="shield-alert" class="w-3.5 h-3.5 shrink-0" />
+                                                                    <span x-text="opt.notam_is_physical_hazard ? 'غیرقابل فرود (خطر فیزیکی)' : ((isSelectedEmergencyMayday() ? 'اعلام MAYDAY 7700' : 'اعلام PAN-PAN') + ' ← فرود در ' + opt.iata)"></span>
                                                                 </button>
                                                             </div>
                                                         </template>
@@ -807,18 +893,20 @@
                                 </template>
 
                                 <div class="flex items-center justify-between gap-1.5 pt-1 flex-wrap">
-                                    <span class="text-[11px] text-base-content/70">
-                                        باقیمانده: <strong class="text-base-content tabular-nums-ltr" x-text="formatCountdown(selectedFlight.live_remaining_sec ?? 0)"></strong>
+                                    <span class="text-[11px] text-base-content/75">
+                                        باقیمانده: <strong class="text-base-content tabular-nums-ltr"><bdi dir="ltr" x-text="formatCountdown(selectedFlight.live_remaining_sec ?? 0)"></bdi></strong>
                                     </span>
                                     <div class="flex items-center gap-1.5">
                                         <button type="button" @click="focusSelectedFlightRunway()"
-                                                class="btn btn-xs btn-outline border-sky-500/60 text-sky-700 dark:text-cyan-300 min-h-[34px] font-bold"
+                                                class="btn btn-xs btn-outline border-sky-500/60 text-sky-700 dark:text-cyan-300 min-h-[38px] font-bold gap-1"
                                                 title="زوم مستقیم روی باند واقعی فرودگاه این پرواز">
-                                            زوم روی باند
+                                            <x-icon name="runway" class="w-3.5 h-3.5 shrink-0" />
+                                            <span>زوم روی باند</span>
                                         </button>
                                         <button type="button" @click="toggleFollow()"
+                                                :aria-pressed="follow"
                                                 :class="follow ? 'btn-warning text-slate-950 font-black' : 'btn-outline border-amber-600/50 text-amber-700 dark:text-amber-400'"
-                                                class="btn btn-xs min-h-[34px] gap-1">
+                                                class="btn btn-xs min-h-[38px] gap-1">
                                             <x-icon name="target" class="w-3.5 h-3.5" />
                                             <span x-text="follow ? 'دنبال می‌شود' : 'دنبال کردن'"></span>
                                         </button>
@@ -833,7 +921,7 @@
                                     </div>
                                     <div class="max-h-40 overflow-y-auto space-y-1.5 pe-1">
                                         <template x-if="!selectedFlight.atc_logs || selectedFlight.atc_logs.length === 0">
-                                            <div class="text-[11px] text-base-content/55 bg-base-200/50 rounded-lg p-2 text-center">مکالمه رادیویی ثبت نشده است.</div>
+                                            <div class="text-[11px] text-base-content/70 bg-base-200/50 rounded-lg p-2 text-center">مکالمه رادیویی ثبت نشده است.</div>
                                         </template>
                                         <template x-for="tx in (selectedFlight.atc_logs || []).slice().reverse()" :key="tx.id">
                                             <div class="p-2 rounded-lg border text-[10.5px] space-y-0.5"
@@ -842,7 +930,7 @@
                                                     <span class="font-black truncate"
                                                           :class="tx.speaker === 'pilot' ? 'text-emerald-700 dark:text-emerald-400' : (tx.speaker === 'tcas' ? 'text-amber-700 dark:text-amber-400' : 'text-sky-700 dark:text-cyan-400')"
                                                           x-text="tx.station_name + ' (' + tx.frequency_mhz + ')'"></span>
-                                                    <span class="text-[9.5px] text-base-content/55 tabular-nums-ltr shrink-0" x-text="tx.time_hi"></span>
+                                                    <span class="text-[9.5px] text-base-content/70 tabular-nums-ltr shrink-0" x-text="tx.time_hi"></span>
                                                 </div>
                                                 <div dir="ltr" class="font-mono text-[10px] text-base-content/90 leading-snug text-left" x-text="tx.message_en"></div>
                                                 <div class="text-[10.5px] text-base-content/75 leading-snug" x-text="tx.message_fa"></div>
@@ -871,7 +959,7 @@
                                             <span class="badge badge-warning text-slate-950 font-black tabular-nums-ltr" x-text="selectedAirport.iata"></span>
                                             <span class="font-black text-sm text-base-content truncate" x-text="selectedAirport.city_fa + ' — ' + selectedAirport.country_fa"></span>
                                         </div>
-                                        <div class="text-[11px] text-base-content/65 mt-0.5 truncate" x-text="'مالک: ' + selectedAirport.owner_name"></div>
+                                        <div class="text-[11px] text-base-content/70 mt-0.5 truncate" x-text="'مالک: ' + selectedAirport.owner_name"></div>
                                     </div>
                                 </div>
                                 <button type="button" @click="selectedAirport = null" class="btn btn-sm btn-circle btn-ghost min-h-[40px] min-w-[40px]" aria-label="بستن پنل فرودگاه">
@@ -884,7 +972,10 @@
                                 <template x-if="selectedAirport.is_mine && airportTowerRequests(selectedAirport.id).length > 0">
                                     <div class="rounded-xl border-2 border-amber-500/70 bg-amber-500/10 p-2.5 space-y-2">
                                         <div class="flex items-center justify-between gap-2">
-                                            <span class="font-black text-[11px] text-amber-800 dark:text-amber-300">🗼 صف برج مراقبت این هاب</span>
+                                            <span class="font-black text-[11px] text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5">
+                                                <x-icon name="radar" class="w-3.5 h-3.5 shrink-0" />
+                                                <span>صف برج مراقبت این هاب</span>
+                                            </span>
                                             <span class="badge badge-error badge-xs font-black tabular-nums-ltr" x-text="airportTowerRequests(selectedAirport.id).length + ' در انتظار'"></span>
                                         </div>
                                         <template x-for="req in airportTowerRequests(selectedAirport.id)" :key="'ap-req-' + req.id">
@@ -896,14 +987,28 @@
                                                           :class="req.is_emergency ? 'badge-error animate-pulse' : 'badge-warning text-slate-950'"
                                                           x-text="requestRemainingSec(req) + 's'"></span>
                                                 </div>
-                                                <div class="text-[10.5px] font-bold" x-text="(req.is_emergency ? '🆘 ' : '') + req.request_type_fa + ' — ' + req.airline_name"></div>
+                                                <div class="text-[10.5px] font-bold inline-flex items-center gap-1">
+                                                    <template x-if="req.is_emergency">
+                                                        <x-icon name="shield-alert" class="w-3.5 h-3.5 shrink-0 text-error" />
+                                                    </template>
+                                                    <span x-text="req.request_type_fa + ' — ' + req.airline_name"></span>
+                                                </div>
                                                 <progress class="progress w-full h-1.5"
                                                           :class="req.is_emergency ? 'progress-error' : 'progress-warning'"
                                                           :value="requestRemainingSec(req)" :max="req.is_emergency ? 15 : 20"></progress>
-                                                <div class="grid grid-cols-3 gap-1">
-                                                    <button type="button" :disabled="cmdBusy" @click="respondAtcRequest(req.id, 'approve')" class="btn btn-xs btn-success font-black">✓ تأیید</button>
-                                                    <button type="button" :disabled="cmdBusy" @click="respondAtcRequest(req.id, 'hold')" class="btn btn-xs btn-warning text-slate-950 font-black">🔄 هولدینگ</button>
-                                                    <button type="button" :disabled="cmdBusy" @click="respondAtcRequest(req.id, 'deny')" class="btn btn-xs btn-error font-black">✕ رد</button>
+                                                <div class="grid grid-cols-3 gap-1.5">
+                                                    <button type="button" :disabled="cmdBusy" @click="respondAtcRequest(req.id, 'approve')" class="btn btn-xs btn-success font-black min-h-[40px] sm:min-h-[34px] gap-1">
+                                                        <x-icon name="check" class="w-3.5 h-3.5 shrink-0" />
+                                                        <span>تأیید</span>
+                                                    </button>
+                                                    <button type="button" :disabled="cmdBusy" @click="respondAtcRequest(req.id, 'hold')" class="btn btn-xs btn-warning text-slate-950 font-black min-h-[40px] sm:min-h-[34px] gap-1">
+                                                        <x-icon name="compass" class="w-3.5 h-3.5 shrink-0" />
+                                                        <span>هولدینگ</span>
+                                                    </button>
+                                                    <button type="button" :disabled="cmdBusy" @click="respondAtcRequest(req.id, 'deny')" class="btn btn-xs btn-error font-black min-h-[40px] sm:min-h-[34px] gap-1">
+                                                        <x-icon name="close" class="w-3.5 h-3.5 shrink-0" />
+                                                        <span>رد</span>
+                                                    </button>
                                                 </div>
                                             </div>
                                         </template>
@@ -913,27 +1018,30 @@
                                 <!-- Active NOTAM Banner -->
                                 <template x-if="selectedAirport.is_under_notam">
                                     <div class="p-2.5 rounded-xl bg-amber-500/20 border border-amber-500/60 text-amber-950 dark:text-amber-200 space-y-0.5">
-                                        <div class="font-black text-[11px]" x-text="'⚠ حریم هوایی تحت نوتام ' + (selectedAirport.active_notam_code || '') + ' بسته است'"></div>
+                                        <div class="font-black text-[11px] inline-flex items-center gap-1.5">
+                                            <x-icon name="alert" class="w-3.5 h-3.5 shrink-0" />
+                                            <span>حریم هوایی تحت نوتام <bdi dir="ltr" class="tabular-nums-ltr" x-text="selectedAirport.active_notam_code || ''"></bdi> بسته است</span>
+                                        </div>
                                         <div class="text-[10.5px]" x-text="selectedAirport.active_notam_reason_fa || 'تمامی پروازها مسدود و منحرف شده‌اند.'"></div>
                                     </div>
                                 </template>
 
                                 <!-- Live Airport METAR Box -->
                                 <template x-if="selectedAirport.metar">
-                                    <div class="rounded-xl p-2.5 bg-slate-900/90 text-slate-100 border border-slate-700 space-y-1">
+                                    <div class="rounded-xl p-2.5 bg-slate-100/95 text-slate-800 border border-slate-300 dark:bg-slate-900/90 dark:text-slate-100 dark:border-slate-700 space-y-1">
                                         <div class="flex items-center justify-between gap-2 text-[10.5px]">
-                                            <span class="font-black text-cyan-400">METAR زنده فرودگاه</span>
+                                            <span class="font-black text-sky-700 dark:text-cyan-400">METAR زنده فرودگاه</span>
                                             <span class="badge badge-xs font-bold"
                                                   :class="selectedAirport.metar.is_storm ? 'badge-error' : (selectedAirport.metar.surface === 'DRY' ? 'badge-success' : 'badge-warning text-slate-950')"
                                                   x-text="selectedAirport.metar.surface + ' • ' + (selectedAirport.metar.phenomenon || 'CAVOK')"></span>
                                         </div>
-                                        <div class="grid grid-cols-3 gap-1 text-[10px] text-slate-300 tabular-nums-ltr">
-                                            <span x-text="'باد: ' + selectedAirport.metar.wind_dir_deg + '°/' + selectedAirport.metar.wind_kts + 'kt'"></span>
-                                            <span x-text="'دید: ' + (selectedAirport.metar.visibility_m || 9999) + 'm'"></span>
-                                            <span x-text="'QNH ' + (selectedAirport.metar.qnh_hpa || 1013)"></span>
+                                        <div class="grid grid-cols-3 gap-1 text-[10px] text-slate-700 dark:text-slate-300">
+                                            <span>باد: <bdi dir="ltr" class="tabular-nums-ltr font-bold" x-text="selectedAirport.metar.wind_dir_deg + '°/' + selectedAirport.metar.wind_kts + 'kt'"></bdi></span>
+                                            <span>دید: <bdi dir="ltr" class="tabular-nums-ltr font-bold" x-text="(selectedAirport.metar.visibility_m || 9999) + 'm'"></bdi></span>
+                                            <span><bdi dir="ltr" class="tabular-nums-ltr font-bold" x-text="'QNH ' + (selectedAirport.metar.qnh_hpa || 1013)"></bdi></span>
                                         </div>
                                         <template x-if="selectedAirport.metar.raw_metar">
-                                            <div dir="ltr" class="font-mono text-[9.5px] text-emerald-300 text-left truncate" x-text="selectedAirport.metar.raw_metar"></div>
+                                            <div dir="ltr" class="font-mono text-[9.5px] text-emerald-800 bg-white/90 border border-slate-200 dark:text-emerald-300 dark:bg-slate-950/75 dark:border-slate-800 px-2 py-1 rounded text-left truncate" x-text="selectedAirport.metar.raw_metar"></div>
                                         </template>
                                     </div>
                                 </template>
@@ -942,12 +1050,13 @@
                                 <template x-if="selectedAirport.runway">
                                     <div class="flex items-center justify-between gap-2 bg-base-200/70 rounded-xl px-2.5 py-2 border border-base-300">
                                         <div class="min-w-0">
-                                            <div class="font-black text-[11px] tabular-nums-ltr" x-text="'باند فعال: RWY ' + (selectedAirport.active_runway_id || selectedAirport.runway.runway_id) + ' (' + (selectedAirport.runway_length_m || 3500).toLocaleString() + 'm)'"></div>
-                                            <div class="text-[10px] text-base-content/65 tabular-nums-ltr" x-text="'ILS ' + (selectedAirport.ils_category || 'CAT_I') + ' • TWR ' + (selectedAirport.runway.frequencies?.tower || '118.100')"></div>
+                                            <div class="font-black text-[11px]">باند فعال: <bdi dir="ltr" class="tabular-nums-ltr" x-text="'RWY ' + (selectedAirport.active_runway_id || selectedAirport.runway.runway_id) + ' (' + (selectedAirport.runway_length_m || 3500).toLocaleString() + 'm)'"></bdi></div>
+                                            <div class="text-[10px] text-base-content/70"><bdi dir="ltr" class="tabular-nums-ltr" x-text="'ILS ' + (selectedAirport.ils_category || 'CAT_I').replace(/_/g, ' ') + ' • TWR ' + (selectedAirport.runway.frequencies?.tower || '118.100')"></bdi></div>
                                         </div>
                                         <button type="button" @click="focusSelectedAirportRunway()"
-                                                class="btn btn-xs btn-warning text-slate-950 font-black shrink-0 min-h-[32px]">
-                                            زوم روی باند
+                                                class="btn btn-xs btn-warning text-slate-950 font-black shrink-0 min-h-[38px] gap-1">
+                                            <x-icon name="runway" class="w-3.5 h-3.5 shrink-0" />
+                                            <span>زوم روی باند</span>
                                         </button>
                                     </div>
                                 </template>
@@ -973,19 +1082,19 @@
 
                                 <div class="grid grid-cols-4 gap-1.5 text-center">
                                     <div class="bg-base-200/80 rounded-lg p-1.5 border border-base-300">
-                                        <div class="text-[10px] text-base-content/65">باند/ILS</div>
+                                        <div class="text-[10px] text-base-content/70">باند/ILS</div>
                                         <div class="font-bold text-amber-700 dark:text-amber-400">L<span x-text="selectedAirport.runway_level"></span></div>
                                     </div>
                                     <div class="bg-base-200/80 rounded-lg p-1.5 border border-base-300">
-                                        <div class="text-[10px] text-base-content/65">مسافر</div>
+                                        <div class="text-[10px] text-base-content/70">مسافر</div>
                                         <div class="font-bold text-sky-700 dark:text-cyan-400">L<span x-text="selectedAirport.passenger_terminal_level"></span></div>
                                     </div>
                                     <div class="bg-base-200/80 rounded-lg p-1.5 border border-base-300">
-                                        <div class="text-[10px] text-base-content/65">بار</div>
+                                        <div class="text-[10px] text-base-content/70">بار</div>
                                         <div class="font-bold text-orange-700 dark:text-orange-400">L<span x-text="selectedAirport.cargo_terminal_level"></span></div>
                                     </div>
                                     <div class="bg-base-200/80 rounded-lg p-1.5 border border-base-300">
-                                        <div class="text-[10px] text-base-content/65">MRO</div>
+                                        <div class="text-[10px] text-base-content/70">MRO</div>
                                         <div class="font-bold text-purple-700 dark:text-purple-400">L<span x-text="selectedAirport.mro_level || selectedAirport.transit_hub_level"></span></div>
                                     </div>
                                 </div>
@@ -993,7 +1102,7 @@
                                 <div>
                                     <div class="font-bold text-amber-700 dark:text-amber-400 mb-1.5">خروجی‌های زنده (Departures)</div>
                                     <template x-if="selectedAirport.departures.length === 0">
-                                        <div class="text-base-content/60 text-[11px]">پرواز خروجی فعالی ثبت نشده است.</div>
+                                        <div class="text-base-content/70 text-[11px]">پرواز خروجی فعالی ثبت نشده است.</div>
                                     </template>
                                     <div class="space-y-1">
                                         <template x-for="d in selectedAirport.departures" :key="d.flight_id || ('dep-' + d.flight_number)">
@@ -1010,7 +1119,7 @@
                                 <div>
                                     <div class="font-bold text-sky-700 dark:text-cyan-400 mb-1.5">ورودی‌های زنده (Arrivals)</div>
                                     <template x-if="selectedAirport.arrivals.length === 0">
-                                        <div class="text-base-content/60 text-[11px]">پرواز ورودی فعالی ثبت نشده است.</div>
+                                        <div class="text-base-content/70 text-[11px]">پرواز ورودی فعالی ثبت نشده است.</div>
                                     </template>
                                     <div class="space-y-1">
                                         <template x-for="a in selectedAirport.arrivals" :key="a.flight_id || ('arr-' + a.flight_number)">
@@ -1045,12 +1154,12 @@
                     <span>لیست زنده پروازهای فعلی روی رادار</span>
                     <span class="badge badge-sm badge-warning text-slate-950 font-black tabular-nums-ltr" x-text="visibleFlights.length"></span>
                 </span>
-                <span class="text-[11px] font-bold text-base-content/65" x-text="mobileListOpen ? 'بستن ▲' : 'مشاهده ▼'"></span>
+                <span class="text-[11px] font-bold text-base-content/70" x-text="mobileListOpen ? 'بستن ▲' : 'مشاهده ▼'"></span>
             </button>
 
             <div x-show="mobileListOpen" x-cloak class="px-3 pb-3 max-h-80 overflow-y-auto space-y-2 border-t border-base-300/70 pt-2.5">
                 <template x-if="visibleFlights.length === 0">
-                    <div class="py-6 text-center text-xs text-base-content/65">هیچ پرواز فعالی با فیلتر انتخابی وجود ندارد.</div>
+                    <div class="py-6 text-center text-xs text-base-content/70">هیچ پرواز فعالی با فیلتر انتخابی وجود ندارد.</div>
                 </template>
                 <template x-for="fl in visibleFlights" :key="'m-' + fl.id">
                     <button type="button"
@@ -1062,7 +1171,7 @@
                                 <img :src="fl.airline_logo" :alt="fl.airline_name" class="w-8 h-8 object-contain rounded-lg bg-white p-0.5 border border-base-300 shrink-0" />
                                 <div class="min-w-0">
                                     <div class="font-black text-xs text-base-content truncate" x-text="fl.flight_number + ' • ' + fl.airline_name"></div>
-                                    <div class="text-[11px] text-base-content/65 truncate" x-text="fl.is_diverting ? ('🆘 به ' + (fl.diverted_to_iata || 'جایگزین')) : (fl.origin.iata + ' → ' + fl.destination.iata + ' • ' + fl.aircraft_name)"></div>
+                                    <div class="text-[11px] text-base-content/70 truncate" x-text="fl.is_diverting ? ('اضطراری ← ' + (fl.diverted_to_iata || 'جایگزین')) : (fl.origin.iata + ' → ' + fl.destination.iata + ' • ' + fl.aircraft_name)"></div>
                                 </div>
                             </div>
                             <span class="badge badge-xs font-bold shrink-0"
@@ -1104,13 +1213,24 @@
             <div class="flex items-center gap-2 flex-wrap">
                 <button type="button" @click="window.dispatchEvent(new CustomEvent('radar-toggle-audio'))"
                         :class="audioMuted ? 'btn-ghost border border-base-300' : 'btn-info font-bold'"
-                        class="btn btn-xs min-h-[30px]">
-                    <span x-text="audioMuted ? '🔇 بی‌صدا' : '🔊 صدای ATC'"></span>
+                        class="btn btn-xs min-h-[38px] sm:min-h-[32px] gap-1">
+                    <template x-if="audioMuted">
+                        <span class="inline-flex items-center gap-1">
+                            <x-icon name="ban" class="w-3.5 h-3.5 shrink-0" />
+                            <span>بی‌صدا</span>
+                        </span>
+                    </template>
+                    <template x-if="!audioMuted">
+                        <span class="inline-flex items-center gap-1">
+                            <x-icon name="bell" class="w-3.5 h-3.5 shrink-0" />
+                            <span>صدای ATC</span>
+                        </span>
+                    </template>
                 </button>
-                <div class="join">
-                    <button type="button" @click="tab = 'all'" :class="tab === 'all' ? 'btn-info font-black' : 'btn-ghost border border-base-300'" class="btn btn-xs join-item min-h-[30px]">همه فرکانس‌ها</button>
-                    <button type="button" @click="tab = 'mine'" :class="tab === 'mine' ? 'btn-warning text-slate-950 font-black' : 'btn-ghost border border-base-300'" class="btn btn-xs join-item min-h-[30px]">ناوگان من</button>
-                    <button type="button" @click="tab = 'alerts'" :class="tab === 'alerts' ? 'btn-error font-black' : 'btn-ghost border border-base-300'" class="btn btn-xs join-item min-h-[30px]">اضطراری / TCAS</button>
+                <div class="join flex-wrap">
+                    <button type="button" @click="tab = 'all'" :class="tab === 'all' ? 'btn-info font-black' : 'btn-ghost border border-base-300'" class="btn btn-xs join-item min-h-[38px] sm:min-h-[32px]">همه فرکانس‌ها</button>
+                    <button type="button" @click="tab = 'mine'" :class="tab === 'mine' ? 'btn-warning text-slate-950 font-black' : 'btn-ghost border border-base-300'" class="btn btn-xs join-item min-h-[38px] sm:min-h-[32px]">ناوگان من</button>
+                    <button type="button" @click="tab = 'alerts'" :class="tab === 'alerts' ? 'btn-error font-black' : 'btn-ghost border border-base-300'" class="btn btn-xs join-item min-h-[38px] sm:min-h-[32px]">اضطراری / TCAS</button>
                 </div>
             </div>
         </div>
@@ -1119,7 +1239,10 @@
         <template x-if="towerRequests().length > 0">
             <div class="rounded-xl border-2 border-amber-500/60 bg-amber-500/10 p-3 space-y-2.5">
                 <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="font-black text-amber-800 dark:text-amber-300">🗼 صف زنده درخواست‌های خلبانان به برج مراقبت هاب شما (در صورت اتمام زمان، کنترلر آفلاین پاسخ می‌دهد)</span>
+                    <span class="font-black text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5">
+                        <x-icon name="radar" class="w-4 h-4 shrink-0" />
+                        <span>صف زنده درخواست‌های خلبانان به برج مراقبت هاب شما (در صورت اتمام زمان، کنترلر آفلاین پاسخ می‌دهد)</span>
+                    </span>
                 </div>
                 <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-2.5">
                     <template x-for="req in towerRequests()" :key="'q-' + req.id">
@@ -1127,7 +1250,7 @@
                              :class="req.is_emergency ? 'border-error bg-error/15 ring-1 ring-error/50' : 'border-base-300 bg-base-100'">
                             <div class="flex items-center justify-between gap-2">
                                 <button type="button" @click="window.dispatchEvent(new CustomEvent('radar-select-flight', { detail: { id: req.flight_id } }))"
-                                        class="font-black text-base-content hover:underline tabular-nums-ltr text-start truncate">
+                                        class="font-black text-base-content hover:underline tabular-nums-ltr text-start truncate min-h-[36px] flex items-center">
                                     <span x-text="req.flight_number + (req.callsign ? ' • ' + req.callsign : '')"></span>
                                 </button>
                                 <span class="badge badge-sm font-black tabular-nums-ltr shrink-0"
@@ -1135,8 +1258,12 @@
                                       x-text="remainingSeconds(req) + 's'"></span>
                             </div>
                             <div class="flex items-center justify-between gap-2 text-[11px]">
-                                <span class="font-bold" :class="req.is_emergency ? 'text-red-700 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'"
-                                      x-text="(req.is_emergency ? '🆘 ' : '') + req.request_type_fa"></span>
+                                <span class="font-bold inline-flex items-center gap-1" :class="req.is_emergency ? 'text-red-700 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'">
+                                    <template x-if="req.is_emergency">
+                                        <x-icon name="shield-alert" class="w-3.5 h-3.5 shrink-0" />
+                                    </template>
+                                    <span x-text="req.request_type_fa"></span>
+                                </span>
                                 <span class="badge badge-xs badge-ghost tabular-nums-ltr" x-text="req.target_iata"></span>
                             </div>
                             <div class="text-[10.5px] text-base-content/75 truncate" x-text="req.airline_name + (req.payload?.reason_fa ? ' — ' + req.payload.reason_fa : '')"></div>
@@ -1146,11 +1273,20 @@
                                       :max="req.is_emergency ? 15 : 20"></progress>
                             <div class="grid grid-cols-3 gap-1.5 pt-0.5">
                                 <button type="button" :disabled="respondingId === req.id" @click="respond(req.id, 'approve')"
-                                        class="btn btn-xs btn-success font-black min-h-[32px]">✓ تأیید</button>
+                                        class="btn btn-xs btn-success font-black min-h-[40px] sm:min-h-[34px] gap-1">
+                                    <x-icon name="check" class="w-3.5 h-3.5 shrink-0" />
+                                    <span>تأیید</span>
+                                </button>
                                 <button type="button" :disabled="respondingId === req.id" @click="respond(req.id, 'hold')"
-                                        class="btn btn-xs btn-warning text-slate-950 font-black min-h-[32px]">🔄 هولدینگ</button>
+                                        class="btn btn-xs btn-warning text-slate-950 font-black min-h-[40px] sm:min-h-[34px] gap-1">
+                                    <x-icon name="compass" class="w-3.5 h-3.5 shrink-0" />
+                                    <span>هولدینگ</span>
+                                </button>
                                 <button type="button" :disabled="respondingId === req.id" @click="respond(req.id, 'deny')"
-                                        class="btn btn-xs btn-error font-black min-h-[32px]">✕ رد</button>
+                                        class="btn btn-xs btn-error font-black min-h-[40px] sm:min-h-[34px] gap-1">
+                                    <x-icon name="close" class="w-3.5 h-3.5 shrink-0" />
+                                    <span>رد</span>
+                                </button>
                             </div>
                         </div>
                     </template>
@@ -1160,7 +1296,7 @@
 
         <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-2 max-h-64 overflow-y-auto pe-1">
             <template x-if="filteredLogs().length === 0">
-                <div class="col-span-full text-center py-6 text-xs text-base-content/60 bg-base-200/40 rounded-xl">
+                <div class="col-span-full text-center py-6 text-xs text-base-content/70 bg-base-200/40 rounded-xl">
                     با شروع عملیات سوار شدن، تاکسی، تیک‌آف، تغییر ارتفاع و درخواست‌های خلبان، مکالمات زنده برج مراقبت اینجا پخش می‌شوند.
                 </div>
             </template>
@@ -1175,9 +1311,9 @@
                                   :class="tx.speaker === 'pilot' ? (tx.severity === 'danger' ? 'badge-error' : 'badge-success') : (tx.speaker === 'tcas' ? 'badge-warning text-slate-950' : 'badge-info')"
                                   x-text="tx.speaker === 'pilot' ? 'PILOT' : (tx.speaker === 'tcas' ? 'TCAS' : (tx.speaker === 'tower' ? 'TWR' : (tx.speaker === 'ground' ? 'GND' : (tx.speaker === 'approach' ? 'APP' : 'CTR'))))"></span>
                             <span class="font-black text-base-content tabular-nums-ltr truncate" x-text="tx.flight_number"></span>
-                            <span class="text-[10px] text-base-content/65 truncate" x-text="tx.station_name"></span>
+                            <span class="text-[10px] text-base-content/70 truncate" x-text="tx.station_name"></span>
                         </div>
-                        <span class="text-[10px] text-base-content/55 tabular-nums-ltr shrink-0" x-text="tx.frequency_mhz + ' • ' + tx.time_hi"></span>
+                        <span class="text-[10px] text-base-content/70 tabular-nums-ltr shrink-0" x-text="tx.frequency_mhz + ' • ' + tx.time_hi"></span>
                     </div>
                     <div dir="ltr" class="font-mono text-[10.5px] text-base-content/90 leading-snug text-left line-clamp-2" x-text="tx.message_en"></div>
                     <div class="text-[11px] text-base-content/75 leading-snug line-clamp-2" x-text="tx.message_fa"></div>
@@ -1207,16 +1343,16 @@
                                     <span class="truncate">{{ $row->name }}</span>
                                     <span class="shrink-0"><x-ai-badge :airline="$row" compact /></span>
                                 </div>
-                                <div class="text-[10px] text-base-content/65 truncate">{{ $row->user->name }}</div>
+                                <div class="text-[10px] text-base-content/70 truncate">{{ $row->user->name }}</div>
                             </div>
                         </div>
                         <div class="text-end shrink-0">
-                            <div class="font-black text-xs text-amber-700 dark:text-amber-400 tabular-nums-ltr">${{ number_format($row->net_worth_cached) }}</div>
-                            <div class="text-[10px] text-base-content/60">اعتبار {{ round($row->reputation) }}%</div>
+                            <div class="font-black text-xs text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($row->net_worth_cached) }}</bdi></div>
+                            <div class="text-[10px] text-base-content/70">اعتبار <bdi dir="ltr" class="tabular-nums-ltr">{{ round($row->reputation) }}%</bdi></div>
                         </div>
                     </div>
                 @empty
-                    <div class="text-xs text-base-content/60 py-6 text-center">هنوز ایرلاینی در این مسابقه ثبت نشده است.</div>
+                    <div class="text-xs text-base-content/70 py-6 text-center">هنوز ایرلاینی در این مسابقه ثبت نشده است.</div>
                 @endforelse
             </div>
         </div>
@@ -1234,12 +1370,12 @@
                     <div class="p-2.5 rounded-xl bg-base-200/70 border-s-4 {{ $ev->severity === 'danger' ? 'border-error' : ($ev->severity === 'warning' ? 'border-warning' : ($ev->severity === 'success' ? 'border-success' : 'border-info')) }}">
                         <div class="flex items-center justify-between gap-2">
                             <span class="font-bold text-xs text-base-content">{{ $ev->title_fa }}</span>
-                            <span class="text-[10px] text-base-content/60 tabular-nums-ltr shrink-0">{{ \Morilog\Jalali\Jalalian::fromCarbon($ev->created_at)->format('H:i') }}</span>
+                            <span class="text-[10px] text-base-content/70 tabular-nums-ltr shrink-0"><bdi dir="ltr">{{ \Morilog\Jalali\Jalalian::fromCarbon($ev->created_at)->format('H:i') }}</bdi></span>
                         </div>
                         <p class="text-xs text-base-content/75 mt-0.5 leading-relaxed">{{ $ev->description_fa }}</p>
                     </div>
                 @empty
-                    <div class="text-xs text-base-content/60 py-6 text-center">هنوز رویدادی در این مسابقه ثبت نشده است.</div>
+                    <div class="text-xs text-base-content/70 py-6 text-center">هنوز رویدادی در این مسابقه ثبت نشده است.</div>
                 @endforelse
             </div>
         </div>
@@ -1248,16 +1384,20 @@
 
     <!-- Accessible NOTAM Bulletin & Quick Airspace Closure Modal -->
     @if($notamModalOpen)
-        <div class="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
+        <div class="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
              role="dialog" aria-modal="true" aria-labelledby="notam-bulletin-title"
              x-data
+             x-init="$nextTick(() => $refs.notamModalCard?.focus())"
              x-on:keydown.escape.window="$wire.closeNotamModal()"
              wire:click.self="closeNotamModal">
-            <div class="bg-base-100 text-base-content border border-amber-500/60 rounded-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4 shadow-2xl text-xs">
+            <div x-ref="notamModalCard" tabindex="-1" class="bg-base-100 text-base-content border border-amber-500/60 rounded-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4 shadow-2xl text-xs focus:outline-none">
                 <div class="flex items-center justify-between gap-2 border-b border-base-300 pb-3">
                     <div>
-                        <h3 id="notam-bulletin-title" class="font-black text-base text-amber-700 dark:text-amber-400">⚠ بولتن زنده نوتام‌ها و بستن حریم هوایی (NOTAM)</h3>
-                        <p class="text-[11px] text-base-content/70 mt-0.5">نوتام کل حریم هوایی کشور صادرکننده را برای ۱۰۰٪ پروازها (خودتان، رقبا و متحدان) می‌بندد؛ در حالت اضطراری MAYDAY قوانین بشردوستانه ICAO اعمال می‌شود.</p>
+                        <h3 id="notam-bulletin-title" class="font-black text-base text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                            <x-icon name="alert" class="w-5 h-5 shrink-0" />
+                            <span>بولتن زنده نوتام‌ها و بستن حریم هوایی (NOTAM)</span>
+                        </h3>
+                        <p class="text-[11px] text-base-content/75 mt-0.5">نوتام کل حریم هوایی کشور صادرکننده را برای ۱۰۰٪ پروازها (خودتان، رقبا و متحدان) می‌بندد؛ در حالت اضطراری MAYDAY قوانین بشردوستانه ICAO اعمال می‌شود.</p>
                     </div>
                     <button type="button" wire:click="closeNotamModal" aria-label="بستن بولتن نوتام"
                             class="btn btn-sm btn-ghost btn-square min-h-[40px] min-w-[40px]">
@@ -1302,7 +1442,7 @@
                             </div>
                         </div>
                     @empty
-                        <div class="p-3 rounded-xl bg-base-200/60 text-center text-base-content/65">هم‌اکنون هیچ حریم هوایی تحت نوتام بسته نیست.</div>
+                        <div class="p-3 rounded-xl bg-base-200/60 text-center text-base-content/70">هم‌اکنون هیچ حریم هوایی تحت نوتام بسته نیست.</div>
                     @endforelse
                 </div>
 
@@ -1334,19 +1474,46 @@
                             </div>
                         </div>
 
-                        <div class="p-3 rounded-xl bg-base-200/70 border border-base-300 flex flex-wrap items-center justify-between gap-2">
-                            <div class="space-y-0.5">
-                                <div>هزینه کل پویا: <strong class="text-amber-700 dark:text-amber-400 tabular-nums-ltr text-sm">${{ number_format($myNotamQuote['total_cost']) }}</strong></div>
-                                <div class="text-[10.5px] text-base-content/70">اختلال {{ $myNotamQuote['disrupted_flights_count'] }} پرواز • {{ $myNotamQuote['active_contracts_count'] }} قرارداد • اعتبار -{{ $myNotamQuote['reputation_hit'] }} • کولداون {{ $myNotamQuote['cooldown_minutes'] }}m</div>
+                        <div class="p-3 rounded-xl bg-base-200/70 border border-base-300 space-y-2">
+                            <div class="space-y-1 text-[11px]">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-base-content/75">هزینه پایه (<bdi dir="ltr" class="tabular-nums-ltr">{{ $myNotamQuote['duration_minutes'] }}m</bdi>)</span>
+                                    <strong class="tabular-nums-ltr"><bdi dir="ltr">${{ number_format($myNotamQuote['base_cost'] ?? 0) }}</bdi></strong>
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-base-content/75">ضریب سطح هاب</span>
+                                    <strong class="tabular-nums-ltr"><bdi dir="ltr">${{ number_format($myNotamQuote['hub_level_fee'] ?? 0) }}</bdi></strong>
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-base-content/75">اختلال پروازها (<bdi dir="ltr" class="tabular-nums-ltr">{{ $myNotamQuote['disrupted_flights_count'] ?? 0 }}</bdi>)</span>
+                                    <strong class="tabular-nums-ltr"><bdi dir="ltr">${{ number_format($myNotamQuote['disrupted_flights_fee'] ?? 0) }}</bdi></strong>
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-base-content/75">قراردادهای فعال (<bdi dir="ltr" class="tabular-nums-ltr">{{ $myNotamQuote['active_contracts_count'] ?? 0 }}</bdi>)</span>
+                                    <strong class="tabular-nums-ltr"><bdi dir="ltr">${{ number_format($myNotamQuote['disrupted_contracts_fee'] ?? 0) }}</bdi></strong>
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-base-content/75">ضریب ارزش خالص (Net Worth)</span>
+                                    <strong class="tabular-nums-ltr"><bdi dir="ltr">${{ number_format($myNotamQuote['net_worth_fee'] ?? 0) }}</bdi></strong>
+                                </div>
                             </div>
-                            @if(! $myNotamQuote['can_issue'] && $myNotamQuote['block_reason'])
-                                <span class="badge badge-error font-bold">{{ $myNotamQuote['block_reason'] }}</span>
-                            @endif
+                            <div class="pt-2 border-t border-base-300 flex flex-wrap items-center justify-between gap-2">
+                                <div class="space-y-0.5">
+                                    <div>هزینه کل پویا: <strong class="text-amber-700 dark:text-amber-400 tabular-nums-ltr text-sm"><bdi dir="ltr">${{ number_format($myNotamQuote['total_cost']) }}</bdi></strong></div>
+                                    <div class="text-[10.5px] text-base-content/75">اعتبار <bdi dir="ltr" class="tabular-nums-ltr">-{{ $myNotamQuote['reputation_hit'] }}</bdi> • دیپلماسی <bdi dir="ltr" class="tabular-nums-ltr">-{{ $myNotamQuote['diplomatic_hit'] ?? 0 }}</bdi> • کولداون <bdi dir="ltr" class="tabular-nums-ltr">{{ $myNotamQuote['cooldown_minutes'] }}m</bdi></div>
+                                </div>
+                                @if(! $myNotamQuote['can_issue'] && $myNotamQuote['block_reason'])
+                                    <span class="badge badge-error font-bold">{{ $myNotamQuote['block_reason'] }}</span>
+                                @endif
+                            </div>
                         </div>
 
                         <button type="submit" @disabled(! $myNotamQuote['can_issue']) wire:loading.attr="disabled" wire:target="issueQuickNotam"
-                                class="btn btn-warning w-full text-slate-950 font-black min-h-[44px]">
-                            <span wire:loading.remove wire:target="issueQuickNotam">⚠ صدور فوری نوتام و بستن حریم هوایی (${{ number_format($myNotamQuote['total_cost']) }})</span>
+                                class="btn btn-warning w-full text-slate-950 font-black min-h-[44px] gap-1.5">
+                            <span wire:loading.remove wire:target="issueQuickNotam" class="inline-flex items-center gap-1.5">
+                                <x-icon name="alert" class="w-4 h-4 shrink-0" />
+                                <span>صدور فوری نوتام و بستن حریم هوایی (<bdi dir="ltr" class="tabular-nums-ltr">${{ number_format($myNotamQuote['total_cost']) }}</bdi>)</span>
+                            </span>
                             <span wire:loading wire:target="issueQuickNotam" class="loading loading-spinner loading-xs"></span>
                         </button>
                     </form>
@@ -1433,6 +1600,7 @@ function flightRadarController(cfg) {
         notamCount: (cfg.initialSnapshot?.active_notams || []).length,
         matchIsPaused: Boolean(cfg.initialSnapshot?.is_paused ?? cfg.isPaused ?? false),
         snapshotAirports: (cfg.initialSnapshot?.airports || []),
+        snapshotDiversionAirports: (cfg.initialSnapshot?.diversion_airports || []),
         snapshotReceivedAtMs: Date.now(),
         visibleFlights: (cfg.initialSnapshot?.flights || []),
         pendingAtcRequests: (cfg.initialSnapshot?.pending_atc_requests || []),
@@ -1485,6 +1653,9 @@ function flightRadarController(cfg) {
                         this.notamCount = (snap.active_notams || []).length;
                         this.matchIsPaused = Boolean(snap.is_paused);
                         this.snapshotAirports = snap.airports || [];
+                        if (Array.isArray(snap.diversion_airports) && snap.diversion_airports.length > 0) {
+                            this.snapshotDiversionAirports = snap.diversion_airports;
+                        }
                         this.snapshotReceivedAtMs = Date.now();
                         this.pendingAtcRequests = snap.pending_atc_requests || [];
                         if (this.selectedAirport) {
@@ -1559,6 +1730,12 @@ function flightRadarController(cfg) {
                 clearInterval(this._clockTimer);
                 this._clockTimer = null;
             }
+            if (this.radar) {
+                try {
+                    this.radar.destroy();
+                } catch (_) {}
+                this.radar = null;
+            }
             if (this._echoChannel) {
                 try {
                     this._echoChannel.stopListening('.atc.request.resolved');
@@ -1630,7 +1807,10 @@ function flightRadarController(cfg) {
 
         scrollToTowerQueue() {
             const el = document.getElementById('live-atc-tower-box');
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if (el) {
+                const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+            }
         },
 
         flightModeShortLabel(fl) {
@@ -1884,6 +2064,19 @@ function flightRadarController(cfg) {
             if (onGround && sf.live_lng && sf.live_lat) {
                 this.radar?.focusRunway(sf.live_lng, sf.live_lat);
                 return;
+            }
+            if (sf.is_diverting && sf.diverted_to_iata) {
+                const divCode = String(sf.diverted_to_iata).toUpperCase();
+                const divHub = (this.snapshotAirports || []).find((a) => String(a?.iata || '').toUpperCase() === divCode);
+                const divAlt = divHub || (this.snapshotDiversionAirports || []).find((d) => String(d?.iata || '').toUpperCase() === divCode);
+                if (divAlt && Number.isFinite(Number(divAlt.lng)) && Number.isFinite(Number(divAlt.lat))) {
+                    this.radar?.focusRunway(Number(divAlt.lng), Number(divAlt.lat));
+                    return;
+                }
+                if (Number.isFinite(Number(sf.diverted_to_lng)) && Number.isFinite(Number(sf.diverted_to_lat))) {
+                    this.radar?.focusRunway(Number(sf.diverted_to_lng), Number(sf.diverted_to_lat));
+                    return;
+                }
             }
             const target = (sf.is_returning || (sf.live_progress ?? 0) < 35) ? sf.origin : sf.destination;
             this.radar?.focusRunway(target.lng, target.lat);

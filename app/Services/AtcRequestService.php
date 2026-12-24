@@ -416,7 +416,7 @@ class AtcRequestService
 
         // (c) Smart autonomous pilot requests for FLYING flights (storm deviation, congestion priority, cruise step-climb)
         $airborne = $match->flights()
-            ->with(['airline', 'airlineAirplane.airplane', 'originAirport.airport', 'destinationAirport.airport'])
+            ->with(['airlineAirplane.airplane', 'originAirport.airport', 'destinationAirport.airport'])
             ->where('status', FlightStatusEnum::FLYING)
             ->get();
 
@@ -424,11 +424,40 @@ class AtcRequestService
             return;
         }
 
+        $airborneIds = $airborne->pluck('id')->all();
+
         $openReqFlightIds = AtcRequest::where('game_match_id', $match->id)
             ->where('status', AtcRequestStatusEnum::PENDING)
             ->pluck('flight_id')
             ->flip()
             ->all();
+
+        // Preload existing auto-request history for airborne flights in 1 single query (avoids 3*N EXISTS queries/tick!)
+        $existingAutoReqs = AtcRequest::whereIn('flight_id', $airborneIds)
+            ->whereIn('request_type', [
+                AtcRequestTypeEnum::WEATHER_DEVIATION,
+                AtcRequestTypeEnum::PRIORITY_APPROACH,
+                AtcRequestTypeEnum::STEP_CLIMB_FL,
+            ])
+            ->get(['flight_id', 'request_type', 'requested_at']);
+
+        $recentWxCutoff = $now->copy()->subMinutes(5);
+        $recentWxDevFlightIds = [];
+        $prioFlightIds = [];
+        $stepClimbFlightIds = [];
+
+        foreach ($existingAutoReqs as $ar) {
+            $fid = (int) $ar->flight_id;
+            if ($ar->request_type === AtcRequestTypeEnum::WEATHER_DEVIATION) {
+                if ($ar->requested_at && $ar->requested_at->gte($recentWxCutoff)) {
+                    $recentWxDevFlightIds[$fid] = true;
+                }
+            } elseif ($ar->request_type === AtcRequestTypeEnum::PRIORITY_APPROACH) {
+                $prioFlightIds[$fid] = true;
+            } elseif ($ar->request_type === AtcRequestTypeEnum::STEP_CLIMB_FL) {
+                $stepClimbFlightIds[$fid] = true;
+            }
+        }
 
         $autoBudget = 4; // Cap per tick so radio stays natural and DB load stays minimal
         foreach ($airborne as $flight) {
@@ -453,47 +482,36 @@ class AtcRequestService
             $remWaypoints = $this->resolveRemainingWaypoints($flight, $live);
 
             $storm = $this->safeStormIntersection($match, $remWaypoints);
-            if ($storm !== null) {
+            if ($storm !== null && ! isset($recentWxDevFlightIds[$flight->id])) {
                 $stormId = (string) ($storm['id'] ?? 'storm');
-                $alreadyDev = AtcRequest::where('flight_id', $flight->id)
-                    ->where('request_type', AtcRequestTypeEnum::WEATHER_DEVIATION)
-                    ->where('requested_at', '>=', $now->copy()->subMinutes(5))
-                    ->exists();
+                try {
+                    $this->createRequest($flight, AtcRequestTypeEnum::WEATHER_DEVIATION, [
+                        'storm' => $storm,
+                        'storm_id' => $stormId,
+                        'reason_fa' => 'تلاقی مسیر با سلول طوفان همرفتی — درخواست انحراف ایمن',
+                    ], 'pilot_auto');
+                    $recentWxDevFlightIds[$flight->id] = true;
+                    $autoBudget--;
 
-                if (! $alreadyDev) {
-                    try {
-                        $this->createRequest($flight, AtcRequestTypeEnum::WEATHER_DEVIATION, [
-                            'storm' => $storm,
-                            'storm_id' => $stormId,
-                            'reason_fa' => 'تلاقی مسیر با سلول طوفان همرفتی — درخواست انحراف ایمن',
-                        ], 'pilot_auto');
-                        $autoBudget--;
-
-                        continue;
-                    } catch (\Throwable) {
-                    }
+                    continue;
+                } catch (\Throwable) {
                 }
             }
 
             // 2. Destination congestion near approach -> PRIORITY_APPROACH
-            if ($progress >= 0.72 && $progress <= 0.86 && ! $flight->hasPriorityApproach()) {
+            if ($progress >= 0.72 && $progress <= 0.86 && ! $flight->hasPriorityApproach() && ! isset($prioFlightIds[$flight->id])) {
                 $dest = $flight->destinationAirport;
                 $inboundCount = $airborne->where('destination_match_airport_id', $dest->id)->count();
                 if ($inboundCount >= max(2, (int) $dest->max_slots)) {
-                    $alreadyPrio = AtcRequest::where('flight_id', $flight->id)
-                        ->where('request_type', AtcRequestTypeEnum::PRIORITY_APPROACH)
-                        ->exists();
+                    try {
+                        $this->createRequest($flight, AtcRequestTypeEnum::PRIORITY_APPROACH, [
+                            'reason_fa' => 'ترافیک سنگین تقرب مقصد — درخواست اولویت فرود',
+                        ], 'pilot_auto');
+                        $prioFlightIds[$flight->id] = true;
+                        $autoBudget--;
 
-                    if (! $alreadyPrio) {
-                        try {
-                            $this->createRequest($flight, AtcRequestTypeEnum::PRIORITY_APPROACH, [
-                                'reason_fa' => 'ترافیک سنگین تقرب مقصد — درخواست اولویت فرود',
-                            ], 'pilot_auto');
-                            $autoBudget--;
-
-                            continue;
-                        } catch (\Throwable) {
-                        }
+                        continue;
+                    } catch (\Throwable) {
                     }
                 }
             }
@@ -504,30 +522,60 @@ class AtcRequestService
             $maxAlt = $plane ? min(60000, (int) $plane->cruise_altitude_ft) : 41000;
             if (
                 $plane
+                && ! isset($stepClimbFlightIds[$flight->id])
                 && $flight->distance_km >= 2400
                 && $progress >= 0.36
                 && $progress <= 0.56
                 && ($curAlt + 2000) <= $maxAlt
                 && random_int(1, 100) <= 6
             ) {
-                $alreadyStep = AtcRequest::where('flight_id', $flight->id)
-                    ->where('request_type', AtcRequestTypeEnum::STEP_CLIMB_FL)
-                    ->exists();
-
-                if (! $alreadyStep) {
-                    $targetAlt = $curAlt + 2000;
-                    try {
-                        $this->createRequest($flight, AtcRequestTypeEnum::STEP_CLIMB_FL, [
-                            'target_alt_ft' => $targetAlt,
-                            'target_fl' => (int) round($targetAlt / 100),
-                            'reason_fa' => 'کاهش وزن سوخت — درخواست صعود پله‌ای (Step-Climb) برای کاهش مصرف سوخت',
-                        ], 'pilot_auto');
-                        $autoBudget--;
-                    } catch (\Throwable) {
-                    }
+                $targetAlt = $curAlt + 2000;
+                try {
+                    $this->createRequest($flight, AtcRequestTypeEnum::STEP_CLIMB_FL, [
+                        'target_alt_ft' => $targetAlt,
+                        'target_fl' => (int) round($targetAlt / 100),
+                        'reason_fa' => 'کاهش وزن سوخت — درخواست صعود پله‌ای (Step-Climb) برای کاهش مصرف سوخت',
+                    ], 'pilot_auto');
+                    $stepClimbFlightIds[$flight->id] = true;
+                    $autoBudget--;
+                } catch (\Throwable) {
                 }
             }
         }
+    }
+
+    /**
+     * Places an approaching flight into a racetrack HOLDING pattern when destination slots are temporarily
+     * saturated (Holding-First safety policy), incrementing its slot_hold_count and recording a clean event.
+     */
+    public function enterSlotSaturationHolding(Flight $flight, ?int $holdGameMinutes = null): Flight
+    {
+        $flight->loadMissing(['gameMatch', 'destinationAirport.airport']);
+        $holdMins = $holdGameMinutes ?? (int) config('game.atc_requests.holding_pattern_game_minutes', 8);
+
+        $this->placeFlightInHolding($flight, $holdMins);
+
+        $fresh = $flight->fresh();
+        $cooldowns = is_array($fresh->atc_cooldowns_json) ? $fresh->atc_cooldowns_json : [];
+        $cooldowns['slot_hold_count'] = ((int) ($cooldowns['slot_hold_count'] ?? 0)) + 1;
+        $fresh->update(['atc_cooldowns_json' => $cooldowns]);
+
+        $destAp = $fresh->destinationAirport?->airport;
+        $destIata = (string) ($destAp?->iata_code ?? '');
+        $destCity = (string) ($destAp?->city_fa ?? $destIata);
+
+        MatchEvent::create([
+            'game_match_id' => $fresh->game_match_id,
+            'airline_id' => $fresh->airline_id,
+            'flight_id' => $fresh->id,
+            'match_airport_id' => $fresh->destination_match_airport_id,
+            'type' => MatchEventTypeEnum::ATC_REQUEST,
+            'severity' => 'warning',
+            'title_fa' => "ورود پرواز {$fresh->flight_number} به مدار انتظار ({$destIata})",
+            'description_fa' => "ظرفیت اسلات فرودگاه {$destCity} ({$destIata}) موقتاً تکمیل است؛ پرواز {$fresh->flight_number} پیش از تصمیم انحراف وارد مدار انتظار {$holdMins} دقیقه‌ای (Holding) شد.",
+        ]);
+
+        return $fresh->fresh();
     }
 
     /**
@@ -707,6 +755,7 @@ class AtcRequestService
         }
 
         $flight->update($updates);
+        GameTickEngine::invalidateFlightEvalCache($flight->id);
 
         $fl = (int) round($targetAlt / 100);
         $verbEn = $altDeltaFt > 0 ? 'climb' : 'descend';
@@ -857,6 +906,7 @@ class AtcRequestService
         }
 
         $flight->update($updates);
+        GameTickEngine::invalidateFlightEvalCache($flight->id);
 
         return [
             'effective_decision' => 'approve',
@@ -1039,6 +1089,7 @@ class AtcRequestService
             }
 
             $flight->update($updates);
+            GameTickEngine::invalidateFlightEvalCache($flight->id);
 
             return [
                 'effective_decision' => 'approve',
@@ -1116,9 +1167,11 @@ class AtcRequestService
                 }
             }
 
+            $cleanTypeEn = strtoupper(str_replace('_', ' ', $type->value));
+
             return [
                 'effective_decision' => 'approve',
-                'reason_en' => "{$type->value} approved.",
+                'reason_en' => "{$cleanTypeEn} approved.",
                 'reason_fa' => "{$type->labelFa()} توسط برج مراقبت تأیید شد.",
             ];
         }
@@ -1314,6 +1367,7 @@ class AtcRequestService
         }
 
         $flight->update($updates);
+        GameTickEngine::invalidateFlightEvalCache($flight->id);
     }
 
     /**
@@ -1464,12 +1518,34 @@ class AtcRequestService
             ? $rebuilt['flown_history']
             : (is_array($flight->flown_history_json) ? $flight->flown_history_json : [[round((float) $live['lng'], 5), round((float) $live['lat'], 5)]]);
 
-        $flight->update([
+        $newTotalKm = (int) round(((float) ($live['flown_km'] ?? 0)) + $newRemKm);
+        $extraDetourKm = 0;
+        $extraDetourFuelCost = 0;
+
+        if ($reason === 'weather_deviation') {
+            $oldRemKm = max(0.0, (float) ($live['remaining_km'] ?? max(0, (int) $flight->distance_km - (float) ($live['flown_km'] ?? 0.0))));
+            $extraDetourKm = max(0, (int) round($newRemKm - $oldRemKm));
+            if ($extraDetourKm === 0) {
+                $baselineKm = max((int) $flight->distance_km, (int) ($flight->direct_distance_km ?: $flight->distance_km));
+                $extraDetourKm = max(0, $newTotalKm - $baselineKm);
+            }
+            if ($extraDetourKm > 0) {
+                $burnRate = max(0.15, (float) ($flight->fuel_burn_rate_kg_per_km ?: $plane->fuel_burn_kg_per_km));
+                $extraFuelKg = (int) ceil($extraDetourKm * $burnRate);
+                $extraDetourFuelCost = max(0, (int) round(
+                    $extraFuelKg
+                    * (float) config('game.finance.base_fuel_price_per_kg', 0.85)
+                    * max(0.5, (float) ($match->global_fuel_index ?? 1.0))
+                ));
+            }
+        }
+
+        $flightUpdates = [
             'waypoints_json' => $newWaypoints,
             'trajectory_json' => $hasRebuilt ? $rebuilt : $flight->trajectory_json,
             'flown_history_json' => $flownHistory,
             'route_version' => isset($rebuilt['route_version']) ? (int) $rebuilt['route_version'] : (((int) $flight->route_version) + 1),
-            'distance_km' => (int) round(((float) ($live['flown_km'] ?? 0)) + $newRemKm),
+            'distance_km' => $newTotalKm,
             'wind_component_kts' => (int) round($windKts),
             'fuel_extra_burned_kg' => $nextExtraBurnedKg,
             'departed_at' => $now,
@@ -1483,7 +1559,15 @@ class AtcRequestService
             'landed_at' => isset($rebuilt['end_ms'])
                 ? Carbon::createFromTimestampMs((int) $rebuilt['end_ms'], config('app.timezone'))
                 : $now->copy()->addSeconds($remRealSecs),
-        ]);
+        ];
+
+        if ($extraDetourKm > 0) {
+            $flightUpdates['detour_distance_km'] = ((int) $flight->detour_distance_km) + $extraDetourKm;
+            $flightUpdates['detour_fuel_cost'] = ((int) $flight->detour_fuel_cost) + $extraDetourFuelCost;
+        }
+
+        $flight->update($flightUpdates);
+        GameTickEngine::invalidateFlightEvalCache($flight->id);
     }
 
     /**
@@ -1745,14 +1829,20 @@ class AtcRequestService
             : (isset($payload['target_alt_ft']) ? (int) round(((int) $payload['target_alt_ft']) / 100) : $fallbackFl);
 
         $speedMode = (string) ($payload['speed_mode'] ?? 'normal');
+        $speedModeEn = match ($speedMode) {
+            'high_speed' => 'HIGH SPEED',
+            'econ' => 'ECON',
+            default => 'NORMAL',
+        };
         $speedLabelFa = match ($speedMode) {
             'high_speed' => 'سرعت بالا (High-Speed)',
             'econ' => 'سرعت اقتصادی (ECON)',
             default => 'سرعت استاندارد کروز (Normal)',
         };
         $emgLabelFa = (string) ($payload['emergency_label_fa'] ?? '');
-        $emgTypeEn = (string) ($payload['emergency_type'] ?? 'emergency');
+        $emgTypeEn = $this->formatEmergencyPhraseEn((string) ($payload['emergency_type'] ?? ''));
         $emgSuffixFa = $emgLabelFa !== '' ? " ({$emgLabelFa})" : '';
+        $cleanTypeEn = strtoupper(str_replace('_', ' ', $type->value));
 
         return match ($type) {
             AtcRequestTypeEnum::STEP_CLIMB_FL => [
@@ -1766,7 +1856,7 @@ class AtcRequestService
                 'info',
             ],
             AtcRequestTypeEnum::SPEED_CHANGE => [
-                "{$stationName}, {$fn} requesting cruise speed change ({$speedMode}).",
+                "{$stationName}, {$fn} requesting cruise speed change ({$speedModeEn}).",
                 "{$stationName}، پرواز {$fn}: درخواست تغییر سرعت به {$speedLabelFa}.",
                 'info',
             ],
@@ -1801,10 +1891,26 @@ class AtcRequestService
                 'warning',
             ],
             default => [
-                "{$stationName}, {$fn} requesting {$type->value}.",
+                "{$stationName}, {$fn} requesting {$cleanTypeEn}.",
                 "{$stationName}، پرواز {$fn}: درخواست {$type->labelFa()}.",
                 'info',
             ],
+        };
+    }
+
+    private function formatEmergencyPhraseEn(string $raw): string
+    {
+        return match (strtolower(trim($raw))) {
+            'minimum_fuel' => 'MINIMUM FUEL',
+            'mayday_fuel' => 'MAYDAY FUEL',
+            'engine_failure' => 'ENGINE FAILURE',
+            'hydraulic_fault' => 'HYDRAULIC FAULT',
+            'cabin_depressurization' => 'CABIN DEPRESSURIZATION',
+            'avionics_fault' => 'AVIONICS FAULT',
+            'onboard_fire' => 'ONBOARD FIRE',
+            'medical_emergency' => 'MEDICAL EMERGENCY',
+            '' => 'EMERGENCY',
+            default => strtoupper(str_replace('_', ' ', trim($raw))),
         };
     }
 
@@ -1815,10 +1921,11 @@ class AtcRequestService
     private function formatTowerReplyTransmission(AtcRequest $request, Flight $flight, string $decision, array $response): array
     {
         $fn = $flight->flight_number;
+        $cleanTypeEn = strtoupper(str_replace('_', ' ', $request->request_type->value));
         $reasonEn = (string) ($response['reason_en'] ?? match ($decision) {
-            'approve' => "Request {$request->request_type->value} approved.",
+            'approve' => "Request {$cleanTypeEn} approved.",
             'hold' => 'Hold as directed — expect further clearance.',
-            default => "Unable — {$request->request_type->value} denied.",
+            default => "Unable — {$cleanTypeEn} denied.",
         });
         $reasonFa = (string) ($response['reason_fa'] ?? match ($decision) {
             'approve' => "درخواست {$request->request_type->labelFa()} تأیید شد.",
@@ -2423,9 +2530,7 @@ class AtcRequestService
     private function evaluateLiveState(Flight $flight, ?Carbon $at = null): array
     {
         try {
-            if (method_exists($this->evaluator, 'evaluate')) {
-                return $this->evaluator->evaluate($flight, $at);
-            }
+            return GameTickEngine::evaluateFlightCached($flight, $at);
         } catch (\Throwable) {
         }
 

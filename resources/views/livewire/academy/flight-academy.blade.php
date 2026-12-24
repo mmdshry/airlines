@@ -21,21 +21,25 @@
                 <div class="relative">
                     <input
                         id="academy-live-search"
+                        name="academy_search"
                         wire:model.live.debounce.200ms="search"
-                        type="search"
-                        placeholder="جستجوی زنده (مثلاً: METAR، P2F، LRF، Eurocontrol، TCAS، 7700)..."
-                        class="input input-bordered w-full bg-base-100 text-xs sm:text-sm min-h-[44px] pe-10"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="جستجو در فصل‌ها (METAR، P2F، LRF، TCAS)..."
+                        class="input input-bordered w-full bg-base-100 text-xs sm:text-sm min-h-[44px] pe-12"
                     />
                     @if($search !== '')
                         <button type="button" wire:click="$set('search', '')" aria-label="پاک کردن جستجو"
-                                class="btn btn-xs btn-ghost btn-circle absolute left-2 top-1/2 -translate-y-1/2">✕</button>
+                                class="btn btn-xs btn-ghost btn-circle absolute end-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px]">
+                            <x-icon name="close" class="w-4 h-4" />
+                        </button>
                     @endif
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span class="text-base-content/60">پیشنهاد سریع:</span>
+                    <span class="text-base-content/70">پیشنهاد سریع:</span>
                     @foreach(['ICAO', 'P2F', 'LRF', 'Softmax', 'MAYDAY', 'NOTAM'] as $tag)
                         <button type="button" wire:click="$set('search', '{{ $tag }}')"
-                                class="badge badge-ghost border border-base-300 hover:badge-warning hover:text-slate-950 cursor-pointer font-bold tabular-nums-ltr">
+                                class="badge badge-ghost border border-base-300 hover:badge-warning hover:text-slate-950 cursor-pointer font-bold tabular-nums-ltr min-h-[28px] px-2.5">
                             {{ $tag }}
                         </button>
                     @endforeach
@@ -63,11 +67,11 @@
 
                     <div class="flex items-center gap-2 shrink-0 flex-wrap">
                         <button type="button" @click="openChecklist = !openChecklist"
-                                class="btn btn-xs btn-outline border-base-300 min-h-[34px] font-bold">
+                                class="btn btn-xs btn-outline border-base-300 min-h-[40px] px-3 font-bold">
                             <span x-text="openChecklist ? 'بستن لیست ۱۰ مأموریت ▲' : 'مشاهده ۱۰ مأموریت ▼'"></span>
                         </button>
                         <button type="button" wire:click="resetTour" wire:loading.attr="disabled"
-                                class="btn btn-xs btn-warning text-slate-950 font-black min-h-[34px]">
+                                class="btn btn-xs btn-warning text-slate-950 font-black min-h-[40px] px-3">
                             شروع مجدد تور آموزشی
                         </button>
                     </div>
@@ -180,8 +184,9 @@
             </div>
 
             <div class="pt-2 border-t border-base-300">
-                <a href="#academy-calculators-lab" class="btn btn-xs btn-outline border-amber-500/50 text-amber-700 dark:text-amber-400 btn-block min-h-[34px] font-black">
-                    🧮 آزمایشگاه ۴ ماشین‌حساب زنده
+                <a href="#academy-calculators-lab" class="btn btn-xs btn-outline border-amber-500/50 text-amber-700 dark:text-amber-400 btn-block min-h-[40px] font-black gap-1.5">
+                    <x-icon name="sparkles" class="w-4 h-4 shrink-0" />
+                    <span>آزمایشگاه ۴ ماشین‌حساب زنده</span>
                 </a>
             </div>
         </aside>
@@ -260,7 +265,7 @@
 
                             @if(! empty($sec['tip']))
                                 <div class="rounded-xl bg-amber-500/12 border border-amber-500/40 p-3.5 text-xs sm:text-sm text-base-content leading-relaxed flex items-start gap-2.5">
-                                    <span class="text-base shrink-0">💡</span>
+                                    <x-icon name="sparkles" class="w-4 h-4 text-amber-700 dark:text-amber-400 mt-0.5 shrink-0" />
                                     <div>
                                         <strong class="text-amber-800 dark:text-amber-300">نکته استاد بزرگ: </strong>
                                         <span>{{ $sec['tip'] }}</span>
@@ -297,6 +302,8 @@
 
             <!-- 4 Interactive Alpine Mini-Calculators Wired Directly to config('game') -->
             <section id="academy-calculators-lab"
+                     data-chapter-slug="{{ $activeChapter['slug'] }}"
+                     data-chapter-calc="{{ $activeChapter['calculator'] ?? '' }}"
                      x-data="academyCalculatorsLab(@js($calcConfig), @js($activeChapter['calculator'] ?? 'fuel_payload'))"
                      class="bg-base-100 rounded-2xl border border-amber-500/45 p-5 sm:p-6 shadow-sm space-y-4">
                 <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-base-300 pb-3.5">
@@ -305,23 +312,23 @@
                             <x-icon name="sparkles" class="w-5 h-5 text-amber-700 dark:text-amber-400" />
                             <span>آزمایشگاه ۴ ماشین‌حساب تعاملی هوانوردی (متصل به اعداد واقعی بازی)</span>
                         </h2>
-                        <p class="text-xs text-base-content/70 mt-0.5">پیش از تصمیم‌گیری در مسابقه، سوخت ICAO، طول باند، اجاره LRF و عوارض Eurocontrol را دقیق محاسبه کنید.</p>
+                        <p class="text-xs text-base-content/75 mt-0.5">پیش از تصمیم‌گیری در مسابقه، سوخت ICAO، طول باند، اجاره LRF و عوارض Eurocontrol را دقیق محاسبه کنید.</p>
                     </div>
 
                     <div role="tablist" aria-label="انتخاب ماشین‌حساب" class="flex items-center gap-1.5 overflow-x-auto bg-base-200 p-1 rounded-xl border border-base-300">
-                        <button type="button" @click="tab = 'fuel_payload'" :class="tab === 'fuel_payload' ? 'btn-warning text-slate-950 font-black' : 'btn-ghost'" class="btn btn-xs min-h-[34px] whitespace-nowrap">۱. سوخت و Payload-Range</button>
-                        <button type="button" @click="tab = 'runway'" :class="tab === 'runway' ? 'btn-warning text-slate-950 font-black' : 'btn-ghost'" class="btn btn-xs min-h-[34px] whitespace-nowrap">۲. طول باند و هیدرولیک</button>
-                        <button type="button" @click="tab = 'lrf'" :class="tab === 'lrf' ? 'btn-warning text-slate-950 font-black' : 'btn-ghost'" class="btn btn-xs min-h-[34px] whitespace-nowrap">۳. اجاره LRF (Dry/Wet)</button>
-                        <button type="button" @click="tab = 'fees'" :class="tab === 'fees' ? 'btn-warning text-slate-950 font-black' : 'btn-ghost'" class="btn btn-xs min-h-[34px] whitespace-nowrap">۴. عوارض و Eurocontrol</button>
+                        <button type="button" id="calc-tab-fuel_payload" role="tab" aria-controls="calc-panel-fuel_payload" :aria-selected="(tab === 'fuel_payload').toString()" @click="tab = 'fuel_payload'" :class="tab === 'fuel_payload' ? 'btn-warning text-slate-950 font-black' : 'btn-ghost'" class="btn btn-xs min-h-[40px] whitespace-nowrap">۱. سوخت و Payload-Range</button>
+                        <button type="button" id="calc-tab-runway" role="tab" aria-controls="calc-panel-runway" :aria-selected="(tab === 'runway').toString()" @click="tab = 'runway'" :class="tab === 'runway' ? 'btn-warning text-slate-950 font-black' : 'btn-ghost'" class="btn btn-xs min-h-[40px] whitespace-nowrap">۲. طول باند و هیدرولیک</button>
+                        <button type="button" id="calc-tab-lrf" role="tab" aria-controls="calc-panel-lrf" :aria-selected="(tab === 'lrf').toString()" @click="tab = 'lrf'" :class="tab === 'lrf' ? 'btn-warning text-slate-950 font-black' : 'btn-ghost'" class="btn btn-xs min-h-[40px] whitespace-nowrap">۳. اجاره LRF (Dry/Wet)</button>
+                        <button type="button" id="calc-tab-fees" role="tab" aria-controls="calc-panel-fees" :aria-selected="(tab === 'fees').toString()" @click="tab = 'fees'" :class="tab === 'fees' ? 'btn-warning text-slate-950 font-black' : 'btn-ghost'" class="btn btn-xs min-h-[40px] whitespace-nowrap">۴. عوارض و Eurocontrol</button>
                     </div>
                 </div>
 
                 <!-- CALCULATOR 1: Fuel & Payload-Range -->
-                <div x-show="tab === 'fuel_payload'" class="grid lg:grid-cols-12 gap-4 text-xs">
+                <div id="calc-panel-fuel_payload" role="tabpanel" aria-labelledby="calc-tab-fuel_payload" x-show="tab === 'fuel_payload'" class="grid lg:grid-cols-12 gap-4 text-xs">
                     <div class="lg:col-span-7 grid sm:grid-cols-2 gap-3">
                         <div class="sm:col-span-2">
-                            <label class="form-label">پروفیل هواپیمای نمونه</label>
-                            <select x-model="fuel.preset" @change="applyFuelPreset()" class="select select-bordered select-sm w-full bg-base-100 min-h-[40px]">
+                            <label for="calc_fuel_preset" class="form-label">پروفیل هواپیمای نمونه</label>
+                            <select id="calc_fuel_preset" name="calc_fuel_preset" x-model="fuel.preset" @change="applyFuelPreset()" class="select select-bordered select-sm w-full bg-base-100 min-h-[44px]">
                                 <option value="b737">Boeing 737-800 (MTOW 79t • OEW 41.4t • MaxFuel 20.9t • Burn 3.1 kg/km)</option>
                                 <option value="a350">Airbus A350-900 (MTOW 280t • OEW 142t • MaxFuel 110t • Burn 6.2 kg/km)</option>
                                 <option value="b777f">Boeing 777F Cargo (MTOW 347.8t • OEW 144.4t • MaxFuel 145t • Burn 7.6 kg/km)</option>
@@ -329,24 +336,24 @@
                             </select>
                         </div>
                         <div>
-                            <label class="form-label">مسافت مسیر (km): <strong class="tabular-nums-ltr" x-text="fuel.distanceKm.toLocaleString() + ' km'"></strong></label>
-                            <input type="range" min="300" max="14000" step="100" x-model.number="fuel.distanceKm" class="range range-warning range-xs" />
+                            <label for="calc_fuel_distance" class="form-label">مسافت مسیر (km): <strong class="tabular-nums-ltr" x-text="fuel.distanceKm.toLocaleString() + ' km'"></strong></label>
+                            <input id="calc_fuel_distance" name="calc_fuel_distance" type="range" dir="ltr" min="300" max="14000" step="100" x-model.number="fuel.distanceKm" class="range range-warning range-xs w-full" />
                         </div>
                         <div>
-                            <label class="form-label">ذخیره سوخت احتیاطی ICAO (%)</label>
-                            <select x-model.number="fuel.reservePct" class="select select-bordered select-sm w-full bg-base-100 min-h-[40px]">
+                            <label for="calc_fuel_reserve" class="form-label">ذخیره سوخت احتیاطی ICAO (%)</label>
+                            <select id="calc_fuel_reserve" name="calc_fuel_reserve" x-model.number="fuel.reservePct" class="select select-bordered select-sm w-full bg-base-100 min-h-[44px]">
                                 <option value="10">۱۰٪ (اقتصادی)</option>
                                 <option value="15">۱۵٪ (استاندارد ICAO)</option>
                                 <option value="25">۲۵٪ (ایمنی بالا / طوفانی)</option>
                             </select>
                         </div>
                         <div>
-                            <label class="form-label">باد موافق/مخالف (kts): <strong class="tabular-nums-ltr" x-text="(fuel.windKts >= 0 ? '+' : '') + fuel.windKts + ' kt'"></strong></label>
-                            <input type="range" min="-100" max="100" step="5" x-model.number="fuel.windKts" class="range range-info range-xs" />
+                            <label for="calc_fuel_wind" class="form-label">باد موافق/مخالف (kts): <strong class="tabular-nums-ltr" x-text="(fuel.windKts >= 0 ? '+' : '') + fuel.windKts + ' kt'"></strong></label>
+                            <input id="calc_fuel_wind" name="calc_fuel_wind" type="range" dir="ltr" min="-100" max="100" step="5" x-model.number="fuel.windKts" class="range range-info range-xs w-full" />
                         </div>
                         <div>
-                            <label class="form-label">شاخص جهانی سوخت: <strong class="tabular-nums-ltr" x-text="Number(fuel.fuelIndex).toFixed(2) + 'x'"></strong></label>
-                            <input type="range" :min="cfg.fuel.fuel_index_min" :max="cfg.fuel.fuel_index_max" step="0.05" x-model.number="fuel.fuelIndex" class="range range-accent range-xs" />
+                            <label for="calc_fuel_index" class="form-label">شاخص جهانی سوخت: <strong class="tabular-nums-ltr" x-text="Number(fuel.fuelIndex).toFixed(2) + 'x'"></strong></label>
+                            <input id="calc_fuel_index" name="calc_fuel_index" type="range" dir="ltr" :min="cfg.fuel.fuel_index_min" :max="cfg.fuel.fuel_index_max" step="0.05" x-model.number="fuel.fuelIndex" class="range range-accent range-xs w-full" />
                         </div>
                     </div>
 
@@ -368,39 +375,40 @@
                             <span class="tabular-nums-ltr text-amber-700 dark:text-amber-400" x-text="'$' + fuelResult().tripFuelCost.toLocaleString()"></span>
                         </div>
                         <template x-if="fuelResult().exceedsTank">
-                            <div class="p-2 rounded-lg bg-error/15 border border-error/40 text-red-700 dark:text-rose-300 font-bold">
-                                ⚠ سوخت موردنیاز از ظرفیت باک هواپیما بیشتر است — این مسیر خارج از بُرد عملیاتی است!
+                            <div class="p-2 rounded-lg bg-error/15 border border-error/40 text-red-700 dark:text-rose-300 font-bold flex items-center gap-1.5">
+                                <x-icon name="alert" class="w-4 h-4 shrink-0" />
+                                <span>سوخت موردنیاز از ظرفیت باک هواپیما بیشتر است — این مسیر خارج از بُرد عملیاتی است!</span>
                             </div>
                         </template>
                     </div>
                 </div>
 
                 <!-- CALCULATOR 2: Runway Length (Elevation + Wet/Contaminated + Hydraulic) -->
-                <div x-show="tab === 'runway'" x-cloak class="grid lg:grid-cols-12 gap-4 text-xs">
+                <div id="calc-panel-runway" role="tabpanel" aria-labelledby="calc-tab-runway" x-show="tab === 'runway'" x-cloak class="grid lg:grid-cols-12 gap-4 text-xs">
                     <div class="lg:col-span-7 grid sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="form-label">طول باند پایه هواپیما (متر)</label>
-                            <input type="number" min="800" max="4200" step="50" x-model.number="rwy.baseReqM" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[40px]" />
+                            <label for="calc_rwy_base" class="form-label">طول باند پایه هواپیما (متر)</label>
+                            <input id="calc_rwy_base" name="calc_rwy_base" type="number" min="800" max="4200" step="50" x-model.number="rwy.baseReqM" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                         </div>
                         <div>
-                            <label class="form-label">طول باند موجود فرودگاه (متر)</label>
-                            <input type="number" min="1000" max="5000" step="50" x-model.number="rwy.availM" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[40px]" />
+                            <label for="calc_rwy_avail" class="form-label">طول باند موجود فرودگاه (متر)</label>
+                            <input id="calc_rwy_avail" name="calc_rwy_avail" type="number" min="1000" max="5000" step="50" x-model.number="rwy.availM" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                         </div>
                         <div>
-                            <label class="form-label">ارتفاع فرودگاه از دریا (ft): <strong class="tabular-nums-ltr" x-text="rwy.elevFt.toLocaleString() + ' ft'"></strong></label>
-                            <input type="range" min="0" max="8000" step="250" x-model.number="rwy.elevFt" class="range range-warning range-xs" />
+                            <label for="calc_rwy_elev" class="form-label">ارتفاع فرودگاه از دریا (ft): <strong class="tabular-nums-ltr" x-text="rwy.elevFt.toLocaleString() + ' ft'"></strong></label>
+                            <input id="calc_rwy_elev" name="calc_rwy_elev" type="range" dir="ltr" min="0" max="8000" step="250" x-model.number="rwy.elevFt" class="range range-warning range-xs w-full" />
                         </div>
                         <div>
-                            <label class="form-label">وضعیت سطح باند (METAR)</label>
-                            <select x-model="rwy.surface" class="select select-bordered select-sm w-full bg-base-100 min-h-[40px]">
+                            <label for="calc_rwy_surface" class="form-label">وضعیت سطح باند (METAR)</label>
+                            <select id="calc_rwy_surface" name="calc_rwy_surface" x-model="rwy.surface" class="select select-bordered select-sm w-full bg-base-100 min-h-[44px]">
                                 <option value="dry">خشک (DRY — 1.00x)</option>
                                 <option value="wet">خیس / بارانی (WET — 1.15x)</option>
                                 <option value="contaminated">برفی / یخ‌زده (CONTAMINATED — 1.35x)</option>
                             </select>
                         </div>
                         <div class="sm:col-span-2">
-                            <label class="form-label">وضعیت اضطراری (در صورت وجود)</label>
-                            <select x-model="rwy.emergency" class="select select-bordered select-sm w-full bg-base-100 min-h-[40px]">
+                            <label for="calc_rwy_emergency" class="form-label">وضعیت اضطراری (در صورت وجود)</label>
+                            <select id="calc_rwy_emergency" name="calc_rwy_emergency" x-model="rwy.emergency" class="select select-bordered select-sm w-full bg-base-100 min-h-[44px]">
                                 <option value="none">عادی (1.00x)</option>
                                 <option value="engine">از کار افتادن موتور — Engine Failure (1.15x)</option>
                                 <option value="hydraulic">نقص سیستم هیدرولیک و ترمز — Hydraulic Fault (1.30x)</option>
@@ -427,19 +435,19 @@
                 </div>
 
                 <!-- CALCULATOR 3: LRF Dry vs Wet Lease & Deposit -->
-                <div x-show="tab === 'lrf'" x-cloak class="grid lg:grid-cols-12 gap-4 text-xs">
+                <div id="calc-panel-lrf" role="tabpanel" aria-labelledby="calc-tab-lrf" x-show="tab === 'lrf'" x-cloak class="grid lg:grid-cols-12 gap-4 text-xs">
                     <div class="lg:col-span-7 grid sm:grid-cols-2 gap-3">
                         <div class="sm:col-span-2">
-                            <label class="form-label">قیمت بازار هواپیما (USD): <strong class="tabular-nums-ltr" x-text="'$' + lrf.marketValue.toLocaleString()"></strong></label>
-                            <input type="range" min="15000000" max="400000000" step="5000000" x-model.number="lrf.marketValue" class="range range-warning range-xs" />
+                            <label for="calc_lrf_market_value" class="form-label">قیمت بازار هواپیما (USD): <strong class="tabular-nums-ltr" x-text="'$' + lrf.marketValue.toLocaleString()"></strong></label>
+                            <input id="calc_lrf_market_value" name="calc_lrf_market_value" type="range" dir="ltr" min="15000000" max="400000000" step="5000000" x-model.number="lrf.marketValue" class="range range-warning range-xs w-full" />
                         </div>
                         <div>
-                            <label class="form-label">مدت قرارداد اجاره (روز بازی)</label>
-                            <input type="number" min="15" max="360" step="15" x-model.number="lrf.days" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[40px]" />
+                            <label for="calc_lrf_days" class="form-label">مدت قرارداد اجاره (روز بازی)</label>
+                            <input id="calc_lrf_days" name="calc_lrf_days" type="number" min="15" max="360" step="15" x-model.number="lrf.days" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                         </div>
                         <div>
-                            <label class="form-label">ضریب LRF مقایسه زنده</label>
-                            <div class="p-2.5 rounded-lg bg-base-200 border border-base-300 tabular-nums-ltr font-bold">
+                            <div class="form-label">ضریب LRF مقایسه زنده</div>
+                            <div class="p-2.5 rounded-lg bg-base-200 border border-base-300 tabular-nums-ltr font-bold min-h-[44px] flex items-center">
                                 Dry: <span x-text="(cfg.lease.monthly_lrf_dry * 100).toFixed(2) + '%'"></span> • Wet: <span x-text="(cfg.lease.monthly_lrf_wet * 100).toFixed(2) + '%'"></span>
                             </div>
                         </div>
@@ -464,64 +472,64 @@
                 </div>
 
                 <!-- CALCULATOR 4: Real Airport Fees + Eurocontrol Overflight -->
-                <div x-show="tab === 'fees'" x-cloak class="grid lg:grid-cols-12 gap-4 text-xs">
+                <div id="calc-panel-fees" role="tabpanel" aria-labelledby="calc-tab-fees" x-show="tab === 'fees'" x-cloak class="grid lg:grid-cols-12 gap-4 text-xs">
                     <div class="lg:col-span-7 grid sm:grid-cols-3 gap-2.5">
                         <div>
-                            <label class="form-label">MTOW هواپیما (تن)</label>
-                            <input type="number" min="15" max="575" step="5" x-model.number="fee.mtowTons" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[38px]" />
+                            <label for="calc_fee_mtow" class="form-label">MTOW هواپیما (تن)</label>
+                            <input id="calc_fee_mtow" name="calc_fee_mtow" type="number" min="15" max="575" step="5" x-model.number="fee.mtowTons" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                         </div>
                         <div>
-                            <label class="form-label">مسافت مسیر (km)</label>
-                            <input type="number" min="200" max="15000" step="100" x-model.number="fee.distanceKm" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[38px]" />
+                            <label for="calc_fee_distance" class="form-label">مسافت مسیر (km)</label>
+                            <input id="calc_fee_distance" name="calc_fee_distance" type="number" min="200" max="15000" step="100" x-model.number="fee.distanceKm" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                         </div>
                         <div>
-                            <label class="form-label">حالت پرواز</label>
-                            <select x-model="fee.mode" class="select select-bordered select-sm w-full bg-base-100 min-h-[38px]">
+                            <label for="calc_fee_mode" class="form-label">حالت پرواز</label>
+                            <select id="calc_fee_mode" name="calc_fee_mode" x-model="fee.mode" class="select select-bordered select-sm w-full bg-base-100 min-h-[44px]">
                                 <option value="passenger">مسافری / VIP</option>
                                 <option value="cargo">باری خالص (CARGO)</option>
                             </select>
                         </div>
                         <template x-if="fee.mode === 'passenger'">
                             <div>
-                                <label class="form-label">مسافر اکونومی</label>
-                                <input type="number" min="0" max="800" x-model.number="fee.eco" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[38px]" />
+                                <label for="calc_fee_eco" class="form-label">مسافر اکونومی</label>
+                                <input id="calc_fee_eco" name="calc_fee_eco" type="number" min="0" max="800" x-model.number="fee.eco" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                             </div>
                         </template>
                         <template x-if="fee.mode === 'passenger'">
                             <div>
-                                <label class="form-label">مسافر بیزنس</label>
-                                <input type="number" min="0" max="200" x-model.number="fee.biz" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[38px]" />
+                                <label for="calc_fee_biz" class="form-label">مسافر بیزنس</label>
+                                <input id="calc_fee_biz" name="calc_fee_biz" type="number" min="0" max="200" x-model.number="fee.biz" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                             </div>
                         </template>
                         <template x-if="fee.mode === 'passenger'">
                             <div>
-                                <label class="form-label">مسافر VIP</label>
-                                <input type="number" min="0" max="100" x-model.number="fee.vip" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[38px]" />
+                                <label for="calc_fee_vip" class="form-label">مسافر VIP</label>
+                                <input id="calc_fee_vip" name="calc_fee_vip" type="number" min="0" max="100" x-model.number="fee.vip" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                             </div>
                         </template>
                         <template x-if="fee.mode === 'cargo'">
                             <div>
-                                <label class="form-label">بار عمومی (تن)</label>
-                                <input type="number" min="0" max="140" step="1" x-model.number="fee.genCargoTons" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[38px]" />
+                                <label for="calc_fee_gen_cargo" class="form-label">بار عمومی (تن)</label>
+                                <input id="calc_fee_gen_cargo" name="calc_fee_gen_cargo" type="number" min="0" max="140" step="1" x-model.number="fee.genCargoTons" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                             </div>
                         </template>
                         <template x-if="fee.mode === 'cargo'">
                             <div>
-                                <label class="form-label">بار فوری اکسپرس (تن)</label>
-                                <input type="number" min="0" max="100" step="1" x-model.number="fee.expCargoTons" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[38px]" />
+                                <label for="calc_fee_exp_cargo" class="form-label">بار فوری اکسپرس (تن)</label>
+                                <input id="calc_fee_exp_cargo" name="calc_fee_exp_cargo" type="number" min="0" max="100" step="1" x-model.number="fee.expCargoTons" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                             </div>
                         </template>
                         <div>
-                            <label class="form-label">تعرفه فرود ($/t)</label>
-                            <input type="number" min="8" max="32" x-model.number="fee.landingRate" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[38px]" />
+                            <label for="calc_fee_landing_rate" class="form-label">تعرفه فرود ($/t)</label>
+                            <input id="calc_fee_landing_rate" name="calc_fee_landing_rate" type="number" min="8" max="32" x-model.number="fee.landingRate" dir="ltr" class="input input-bordered input-sm w-full bg-base-100 min-h-[44px]" />
                         </div>
                         <div class="sm:col-span-3 flex flex-wrap gap-4 pt-1">
-                            <label class="flex items-center gap-2 cursor-pointer">
-                                <input type="checkbox" x-model="fee.isHomeHub" class="checkbox checkbox-warning checkbox-sm" />
+                            <label for="calc_fee_home_hub" class="flex items-center gap-2 cursor-pointer min-h-[40px]">
+                                <input id="calc_fee_home_hub" name="calc_fee_home_hub" type="checkbox" x-model="fee.isHomeHub" class="checkbox checkbox-warning checkbox-sm" />
                                 <span class="font-bold">تخفیف هاب خانگی (۵۰٪ عوارض فرودگاه)</span>
                             </label>
-                            <label class="flex items-center gap-2 cursor-pointer">
-                                <input type="checkbox" x-model="fee.isAlliance" class="checkbox checkbox-info checkbox-sm" />
+                            <label for="calc_fee_alliance" class="flex items-center gap-2 cursor-pointer min-h-[40px]">
+                                <input id="calc_fee_alliance" name="calc_fee_alliance" type="checkbox" x-model="fee.isAlliance" class="checkbox checkbox-info checkbox-sm" />
                                 <span class="font-bold">تخفیف عضویت اتحاد (۲۰٪)</span>
                             </label>
                         </div>
@@ -549,10 +557,40 @@
 
 <script>
 function academyCalculatorsLab(cfg, defaultCalc) {
-    const initialTab = defaultCalc === 'economy_lrf' ? 'lrf' : (['fuel_payload', 'runway', 'lrf', 'fees'].includes(defaultCalc) ? defaultCalc : 'fuel_payload');
+    const resolveTab = (calc) => calc === 'economy_lrf'
+        ? 'lrf'
+        : (['fuel_payload', 'runway', 'lrf', 'fees'].includes(calc) ? calc : null);
+    const initialTab = resolveTab(defaultCalc) || 'fuel_payload';
     return {
         cfg,
         tab: initialTab,
+        _chapterObserver: null,
+        _lastChapterSlug: null,
+        init() {
+            this._lastChapterSlug = this.$el?.dataset?.chapterSlug || null;
+            if (this.$el && typeof MutationObserver !== 'undefined') {
+                this._chapterObserver = new MutationObserver(() => {
+                    const slug = this.$el?.dataset?.chapterSlug || null;
+                    if (slug && slug !== this._lastChapterSlug) {
+                        this._lastChapterSlug = slug;
+                        const mapped = resolveTab(this.$el?.dataset?.chapterCalc || '');
+                        if (mapped) {
+                            this.tab = mapped;
+                        }
+                    }
+                });
+                this._chapterObserver.observe(this.$el, {
+                    attributes: true,
+                    attributeFilter: ['data-chapter-slug', 'data-chapter-calc'],
+                });
+            }
+        },
+        destroy() {
+            if (this._chapterObserver) {
+                this._chapterObserver.disconnect();
+                this._chapterObserver = null;
+            }
+        },
         fuel: {
             preset: 'b737',
             mtowKg: 79000,

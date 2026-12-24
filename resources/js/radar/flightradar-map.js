@@ -8,14 +8,34 @@ const KTS_TO_MS = 0.5144444;
 const GRAVITY_MS2 = 9.80665;
 const AUDIO_STORAGE_KEY = 'airlines_radar_audio_muted';
 
-const TIER_COLORS = {
-    own: '#FACC15',       // Flightradar24 signature gold
-    ally: '#22D3EE',      // Alliance cyan
-    rival: '#E2E8F0',     // Clean radar white-silver
-    charter: '#FB923C',   // Express Freight / VIP Charter orange
-    ferry: '#A855F7',     // Empty Positioning Ferry Flight violet
-    returning: '#EF4444', // Emergency / Diversion / RTB crimson
+const TIER_COLORS_BY_THEME = {
+    dark: {
+        own: '#FACC15',       // Flightradar24 signature gold
+        ally: '#22D3EE',      // Alliance cyan
+        rival: '#E2E8F0',     // Clean radar white-silver
+        charter: '#FB923C',   // Express Freight / VIP Charter orange
+        ferry: '#A855F7',     // Empty Positioning Ferry Flight violet
+        returning: '#EF4444', // Emergency / Diversion / RTB crimson
+        stroke: '#020617',
+    },
+    light: {
+        own: '#D97706',       // Deep high-contrast amber on daylight basemap
+        ally: '#0284C7',      // Crisp aviation sky blue
+        rival: '#1E293B',     // High-contrast dark slate on light basemap
+        charter: '#EA580C',   // Deep express orange
+        ferry: '#7E22CE',     // Rich ferry violet
+        returning: '#DC2626', // Crisp emergency crimson
+        stroke: '#FFFFFF',
+    },
 };
+
+function getTierPalette(themeKey) {
+    return themeKey === 'light' ? TIER_COLORS_BY_THEME.light : TIER_COLORS_BY_THEME.dark;
+}
+
+function ltrIsolate(text) {
+    return `\u2066${text}\u2069`;
+}
 
 const BASEMAPS = {
     dark: {
@@ -422,32 +442,35 @@ function phaseToPersianLabel(phase, f, altFt) {
     const depRwy = f.active_runway_dep || f.trajectory?.dep_runway || '';
     const arrRwy = f.active_runway_arr || f.trajectory?.arr_runway || '';
     const gate = f.assigned_gate_code || f.trajectory?.dep_gate || '';
-    const flTag = `FL${Math.round(altFt / 100)}`;
+    const flTag = ltrIsolate(`FL${Math.round(altFt / 100)}`);
+    const depRwyIso = depRwy ? ltrIsolate(depRwy) : '';
+    const arrRwyIso = arrRwy ? ltrIsolate(arrRwy) : '';
+    const gateIso = gate ? ltrIsolate(gate) : '';
 
     switch (String(phase || '').toUpperCase()) {
         case 'GATE_BOARDING':
-            if (f.status === 'delayed') return `تأخیر در گیت ${gate}`;
-            if (isCargo) return `در حال بارگیری محموله (استند ${gate || 'C01'})`;
-            if (isFerry) return `آماده‌سازی پرواز انتقال خالی (${gate})`;
-            return `در حال سوارشدن مسافران (گیت ${gate || 'P01'})`;
+            if (f.status === 'delayed') return `تأخیر در گیت ${gateIso}`;
+            if (isCargo) return `در حال بارگیری محموله (استند ${gateIso || ltrIsolate('C01')})`;
+            if (isFerry) return `آماده‌سازی پرواز انتقال خالی (${gateIso})`;
+            return `در حال سوارشدن مسافران (گیت ${gateIso || ltrIsolate('P01')})`;
         case 'PUSHBACK':
-            return `پوش‌بک از ${isCargo ? 'استند' : 'گیت'} ${gate}`;
+            return `پوش‌بک از ${isCargo ? 'استند' : 'گیت'} ${gateIso}`;
         case 'TAXI_OUT':
-            return `تاکسی به باند ${depRwy}`;
+            return `تاکسی به باند ${depRwyIso}`;
         case 'LINEUP_WAIT':
-            return `تراز روی باند ${depRwy} (انتظار مجوز تیک‌آف)`;
+            return `تراز روی باند ${depRwyIso} (انتظار مجوز تیک‌آف)`;
         case 'TAKEOFF_ROLL':
-            return `تیک‌آف روی باند ${depRwy}`;
+            return `تیک‌آف روی باند ${depRwyIso}`;
         case 'SID_CLIMB':
             return `صعود SID به ${flTag}`;
         case 'HOLDING':
             return `مدار انتظار Holding (${flTag})`;
         case 'STAR_APPROACH':
             return f.is_diverting
-                ? `تقرب اضطراری ILS باند ${arrRwy} (${f.diverted_to_iata || ''})`
-                : (f.is_returning ? `بازگشت و تقرب ILS باند ${arrRwy}` : `نزول و تقرب ILS باند ${arrRwy}`);
+                ? `تقرب اضطراری ILS باند ${arrRwyIso} (${ltrIsolate(f.diverted_to_iata || '')})`
+                : (f.is_returning ? `بازگشت و تقرب ILS باند ${arrRwyIso}` : `نزول و تقرب ILS باند ${arrRwyIso}`);
         case 'FLARE_ROLLOUT':
-            return `فرود و ترمز روی باند ${arrRwy}`;
+            return `فرود و ترمز روی باند ${arrRwyIso}`;
         case 'TAXI_IN':
             return `تاکسی به ${isCargo ? 'پایانه بار' : 'گیت پارکینگ'}`;
         case 'OFFBOARDING':
@@ -455,7 +478,7 @@ function phaseToPersianLabel(phase, f, altFt) {
             if (isFerry) return 'پایان پرواز انتقال خالی';
             return 'پیاده‌شدن مسافران در گیت';
         default:
-            if (f.is_diverting) return `انحراف اضطراری به ${f.diverted_to_iata || 'فرودگاه جایگزین'} • ${flTag}`;
+            if (f.is_diverting) return `انحراف اضطراری به ${f.diverted_to_iata ? ltrIsolate(f.diverted_to_iata) : 'فرودگاه جایگزین'} • ${flTag}`;
             if (f.is_returning) return `بازگشت به مبدأ • ${flTag}`;
             if (f.tcas_active) return `جداسازی TCAS • ${flTag}`;
             return `پرواز کروز • ${flTag}`;
@@ -1143,12 +1166,15 @@ function buildDirectGreatCircle(origin, dest, steps = 36) {
     return coords;
 }
 
-function createAircraftImageBitmap(iconClass, tier) {
+function createAircraftImageBitmap(iconClass, tier, themeKey = 'dark') {
     return new Promise((resolve) => {
-        const color = TIER_COLORS[tier] || TIER_COLORS.rival;
+        const palette = getTierPalette(themeKey);
+        const color = palette[tier] || palette.rival;
+        const stroke = palette.stroke || '#020617';
+        const strokeWidth = themeKey === 'light' ? '3.2' : '2.5';
         const shape = SVG_SHAPES[iconClass] || SVG_SHAPES.narrowbody;
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-            <g fill="${color}" stroke="#020617" stroke-width="2.5" stroke-linejoin="round">${shape}</g>
+            <g fill="${color}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round">${shape}</g>
         </svg>`;
 
         const img = new Image(40, 40);
@@ -1165,10 +1191,12 @@ function createAircraftImageBitmap(iconClass, tier) {
     });
 }
 
-function createWindArrowBitmap() {
+function createWindArrowBitmap(themeKey = 'dark') {
     return new Promise((resolve) => {
+        const fill = themeKey === 'light' ? '#0284C7' : '#38BDF8';
+        const stroke = themeKey === 'light' ? '#FFFFFF' : '#020617';
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-            <path d="M16 4 L21 15 L17.5 13.5 L17.5 28 L14.5 28 L14.5 13.5 L11 15 Z" fill="#38BDF8" stroke="#020617" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M16 4 L21 15 L17.5 13.5 L17.5 28 L14.5 28 L14.5 13.5 L11 15 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/>
         </svg>`;
         const img = new Image(28, 28);
         img.onload = () => {
@@ -1325,6 +1353,8 @@ export function initFlightRadarMap(options) {
     );
 
     let rafId = null;
+    let resizeRafId = null;
+    let styleEpoch = 0;
     let pollTimer = null;
     let echoMatchChannel = null;
     let echoAirlineChannel = null;
@@ -1341,39 +1371,60 @@ export function initFlightRadarMap(options) {
         attributionControl: false,
     });
 
-    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-left');
+    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
 
-    // Release camera follow cleanly if user manually pans the map
+    // Release camera follow cleanly if user manually pans the map and sync Alpine Follow button
     map.on('dragstart', () => {
         if (followFlight) {
             followFlight = false;
             camState.initialized = false;
+            window.dispatchEvent(new CustomEvent('radar-follow-changed', { detail: { follow: false } }));
         }
     });
 
-    if (typeof ResizeObserver !== 'undefined') {
-        resizeObserver = new ResizeObserver(() => {
+    const scheduleMapResize = () => {
+        if (isDestroyed) return;
+        if (resizeRafId) cancelAnimationFrame(resizeRafId);
+        resizeRafId = requestAnimationFrame(() => {
+            resizeRafId = null;
             if (!isDestroyed) {
                 try { map.resize(); } catch (_) {}
             }
         });
+    };
+
+    if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(scheduleMapResize);
         resizeObserver.observe(container);
     }
+    window.addEventListener('resize', scheduleMapResize, { passive: true });
+    window.addEventListener('orientationchange', scheduleMapResize, { passive: true });
 
-    async function registerSprites() {
+    async function registerSprites(forceReload = false, themeKey = currentTheme, expectedEpoch = styleEpoch) {
         const iconClasses = Object.keys(SVG_SHAPES);
-        const tiers = Object.keys(TIER_COLORS);
+        const tiers = ['own', 'ally', 'rival', 'charter', 'ferry', 'returning'];
         for (const ic of iconClasses) {
             for (const tier of tiers) {
+                if (isDestroyed || expectedEpoch !== styleEpoch) return;
                 const name = `plane-${ic}-${tier}`;
-                if (map.hasImage(name)) continue;
-                const data = await createAircraftImageBitmap(ic, tier);
-                if (data) map.addImage(name, data, { pixelRatio: 2 });
+                if (!forceReload && map.hasImage(name)) continue;
+                const data = await createAircraftImageBitmap(ic, tier, themeKey);
+                if (isDestroyed || expectedEpoch !== styleEpoch || !data) continue;
+                try {
+                    if (map.hasImage(name)) map.removeImage(name);
+                    map.addImage(name, data, { pixelRatio: 2 });
+                } catch (_) {}
             }
         }
-        if (!map.hasImage('wind-arrow')) {
-            const windImg = await createWindArrowBitmap();
-            if (windImg) map.addImage('wind-arrow', windImg, { pixelRatio: 2 });
+        if (isDestroyed || expectedEpoch !== styleEpoch) return;
+        if (forceReload || !map.hasImage('wind-arrow')) {
+            const windImg = await createWindArrowBitmap(themeKey);
+            if (!isDestroyed && expectedEpoch === styleEpoch && windImg) {
+                try {
+                    if (map.hasImage('wind-arrow')) map.removeImage('wind-arrow');
+                    map.addImage('wind-arrow', windImg, { pixelRatio: 2 });
+                } catch (_) {}
+            }
         }
     }
 
@@ -1956,7 +2007,7 @@ export function initFlightRadarMap(options) {
                     icao: d.icao,
                     is_etops: Boolean(d.is_etops_critical),
                     reachable_emergency: reachable,
-                    label: reachable ? `✚ ${d.iata} (${d.runway_length_m}m)` : `${d.iata}`,
+                    label: reachable ? ltrIsolate(`✚ ${d.iata} • ${d.runway_length_m}m`) : ltrIsolate(`${d.iata}`),
                 },
             };
         });
@@ -2051,7 +2102,7 @@ export function initFlightRadarMap(options) {
                     properties: {
                         iata: ap.iata,
                         arrow_deg: arrowDeg,
-                        wind_label: `${String(ap.metar.wind_dir_deg).padStart(3, '0')}°/${ap.metar.wind_kts}kt`,
+                        wind_label: ltrIsolate(`${String(ap.metar.wind_dir_deg).padStart(3, '0')}°/${ap.metar.wind_kts}kt`),
                     },
                 });
             }
@@ -2082,12 +2133,12 @@ export function initFlightRadarMap(options) {
                     rwyLabelFeatures.push({
                         type: 'Feature',
                         geometry: { type: 'Point', coordinates: r.threshold_a },
-                        properties: { label: `${r.end_a === activeRwyId ? '★ ' : ''}${r.end_a}` },
+                        properties: { label: ltrIsolate(`${r.end_a === activeRwyId ? '★ ' : ''}${r.end_a}`) },
                     });
                     rwyLabelFeatures.push({
                         type: 'Feature',
                         geometry: { type: 'Point', coordinates: r.threshold_b },
-                        properties: { label: `${r.end_b === activeRwyId ? '★ ' : ''}${r.end_b}` },
+                        properties: { label: ltrIsolate(`${r.end_b === activeRwyId ? '★ ' : ''}${r.end_b}`) },
                     });
                 }
 
@@ -2144,7 +2195,7 @@ export function initFlightRadarMap(options) {
                 enrouteStormCenters.push({
                     type: 'Feature',
                     geometry: { type: 'Point', coordinates: [Number(st.lng), Number(st.lat)] },
-                    properties: { label: `⛈ ${st.severity === 'severe' ? 'طوفان شدید' : 'توده تندری'} (FL${Math.round((st.top_alt_ft || 40000) / 100)})` },
+                    properties: { label: `⛈ ${st.severity === 'severe' ? 'طوفان شدید' : 'توده تندری'} • ${ltrIsolate(`FL${Math.round((st.top_alt_ft || 40000) / 100)}`)}` },
                 });
             }
         }
@@ -2181,14 +2232,14 @@ export function initFlightRadarMap(options) {
             notamCenterFeatures.push({
                 type: 'Feature',
                 geometry: { type: 'Point', coordinates: [n.lng, n.lat] },
-                properties: { label: `⚠ NOTAM ${n.notam_code} — حریم هوایی ${n.country_fa} بسته است` },
+                properties: { label: `⚠ ${ltrIsolate(`NOTAM ${n.notam_code}`)} — حریم هوایی ${n.country_fa} بسته است` },
             });
         }
 
         const crashFeatures = (snapshot.recent_crashes || []).map((c) => ({
             type: 'Feature',
             geometry: { type: 'Point', coordinates: [c.lng, c.lat] },
-            properties: { label: `💥 سقوط ${c.flight_number} (${c.airline_name})` },
+            properties: { label: `💥 سقوط ${ltrIsolate(c.flight_number)} • ${c.airline_name}` },
         }));
 
         src.setData({ type: 'FeatureCollection', features: airportFeatures });
@@ -2348,19 +2399,18 @@ export function initFlightRadarMap(options) {
             const isSelected = selectedFlightId === f.id;
             const isEmergency = Boolean(f.emergency_type || f.is_diverting || f.fuel?.is_mayday);
             const isAlert = Boolean(f.is_returning || isEmergency || f.is_holding || f.detour_distance_km > 0 || f.tcas_active);
+            const palette = getTierPalette(currentTheme);
             const color = (f.is_returning || isEmergency)
-                ? '#EF4444'
+                ? palette.returning
                 : (f.is_holding
-                    ? '#F59E0B'
+                    ? (currentTheme === 'light' ? '#D97706' : '#F59E0B')
                     : (f.is_ferry
-                        ? '#A855F7'
-                        : (currentTheme === 'light' && (f.tier === 'rival' || !f.tier)
-                            ? '#334155'
-                            : (currentTheme === 'light' && f.tier === 'own' ? '#B45309' : (TIER_COLORS[f.tier] || TIER_COLORS.rival)))));
+                        ? palette.ferry
+                        : (palette[f.tier] || palette.rival)));
 
             const labelPrefix = isEmergency
-                ? '🆘 '
-                : (f.tcas_active ? '⚠ TCAS ' : (f.is_holding ? '⟳ HOLD ' : (f.is_returning ? '↩ ' : (f.is_ferry ? '⇄ ' : (f.flight_mode === 'cargo' ? '📦 ' : '')))));
+                ? 'SOS '
+                : (f.tcas_active ? 'TCAS ' : (f.is_holding ? 'HOLD ' : (f.is_returning ? 'RTB ' : (f.is_ferry ? 'FERRY ' : (f.flight_mode === 'cargo' ? 'CARGO ' : '')))));
             const altTag = live.altFt > 400 ? `FL${Math.round(live.altFt / 100)}` : `${live.gsKts}kt`;
 
             flightFeatures.push({
@@ -2372,7 +2422,7 @@ export function initFlightRadarMap(options) {
                     heading: displayHeading,
                     bank_deg: live.bankDeg,
                     selected: isSelected,
-                    label: `${labelPrefix}${f.flight_number} • ${altTag}`,
+                    label: ltrIsolate(`${labelPrefix}${f.flight_number} • ${altTag}`),
                 },
             });
 
@@ -2634,11 +2684,13 @@ export function initFlightRadarMap(options) {
         }
     }
 
-    map.on('load', async () => {
-        await registerSprites();
-        ensureLayers();
-        updateAirportsAndZonesSources();
-        emitLiveFlightsList(currentRadarNowMs());
+    let activeStyleLoadHandler = null;
+    let mapListenersBound = false;
+    let hydratedEpoch = -1;
+
+    function bindMapInteractionsAndLoop() {
+        if (mapListenersBound || isDestroyed) return;
+        mapListenersBound = true;
 
         map.on('click', 'flights-icons', (e) => {
             const feat = e.features?.[0];
@@ -2671,7 +2723,28 @@ export function initFlightRadarMap(options) {
         map.on('mouseenter', 'diversion-airports-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', 'diversion-airports-dot', () => { map.getCanvas().style.cursor = ''; });
 
-        rafId = requestAnimationFrame(renderFrame);
+        if (!rafId) {
+            rafId = requestAnimationFrame(renderFrame);
+        }
+    }
+
+    async function hydrateStyleLayers(themeKey, expectedEpoch) {
+        if (isDestroyed || expectedEpoch !== styleEpoch || hydratedEpoch === expectedEpoch) return;
+        hydratedEpoch = expectedEpoch;
+        await registerSprites(true, themeKey, expectedEpoch);
+        if (isDestroyed || expectedEpoch !== styleEpoch) return;
+        ensureLayers();
+        updateAirportsAndZonesSources();
+        trailDirty = true;
+        lastTrailTs = 0;
+        emitLiveFlightsList(currentRadarNowMs());
+        scheduleMapResize();
+        bindMapInteractionsAndLoop();
+        try { map.triggerRepaint(); } catch (_) {}
+    }
+
+    map.on('load', () => {
+        hydrateStyleLayers(currentTheme, styleEpoch);
     });
 
     function selectFlightInternal(id, shouldFlyTo) {
@@ -2778,17 +2851,29 @@ export function initFlightRadarMap(options) {
     // Announce initial audio mute state to Alpine UI
     window.dispatchEvent(new CustomEvent('radar-audio-state', { detail: { muted: audio.isMuted() } }));
 
+    const onNavigateAway = () => {
+        api.destroy();
+    };
+
     const api = {
         setTheme(theme) {
             if (!BASEMAPS[theme] || theme === currentTheme) return;
             currentTheme = theme;
-            map.setStyle(buildMapStyle(currentTheme));
-            map.once('styledata', async () => {
-                await registerSprites();
-                ensureLayers();
-                updateAirportsAndZonesSources();
-                trailDirty = true;
-            });
+            const epoch = ++styleEpoch;
+            if (activeStyleLoadHandler) {
+                map.off('style.load', activeStyleLoadHandler);
+                activeStyleLoadHandler = null;
+            }
+            const handler = () => {
+                if (activeStyleLoadHandler === handler) {
+                    activeStyleLoadHandler = null;
+                }
+                hydrateStyleLayers(currentTheme, epoch);
+            };
+            activeStyleLoadHandler = handler;
+            // Register BEFORE setStyle() with diff:false so MapLibre v6 never fires style.load synchronously before listener attachment
+            map.once('style.load', handler);
+            map.setStyle(buildMapStyle(currentTheme), { diff: false });
         },
         setFilter(mode) {
             filterMode = mode;
@@ -2853,13 +2938,34 @@ export function initFlightRadarMap(options) {
         },
         refreshNow() { return fetchSnapshot(); },
         destroy() {
+            if (isDestroyed) return;
             isDestroyed = true;
-            if (rafId) cancelAnimationFrame(rafId);
-            if (pollTimer) clearInterval(pollTimer);
-            if (resizeObserver) resizeObserver.disconnect();
+            if (activeStyleLoadHandler) {
+                try { map.off('style.load', activeStyleLoadHandler); } catch (_) {}
+                activeStyleLoadHandler = null;
+            }
+            if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            if (resizeRafId) {
+                cancelAnimationFrame(resizeRafId);
+                resizeRafId = null;
+            }
+            if (pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+            }
+            if (resizeObserver) {
+                resizeObserver.disconnect();
+                resizeObserver = null;
+            }
+            window.removeEventListener('resize', scheduleMapResize);
+            window.removeEventListener('orientationchange', scheduleMapResize);
             window.removeEventListener('radar-toggle-audio', onToggleAudioEvent);
             window.removeEventListener('radar-atc-request-created', onExternalAtcReqEvent);
             window.removeEventListener('radar-emergency-declared', onExternalEmergencyEvent);
+            document.removeEventListener('livewire:navigating', onNavigateAway);
             if (window.Echo && matchId) {
                 try { window.Echo.leave(`match.${matchId}`); } catch (_) {}
                 if (airlineId) {
@@ -2867,14 +2973,13 @@ export function initFlightRadarMap(options) {
                 }
             }
             audio.destroy();
-            map.remove();
+            try { map.remove(); } catch (_) {}
+            if (window.__fr24ActiveRadar === api) {
+                window.__fr24ActiveRadar = null;
+            }
         },
     };
 
-    const onNavigateAway = () => {
-        api.destroy();
-        document.removeEventListener('livewire:navigating', onNavigateAway);
-    };
     document.addEventListener('livewire:navigating', onNavigateAway);
     window.__fr24ActiveRadar = api;
 

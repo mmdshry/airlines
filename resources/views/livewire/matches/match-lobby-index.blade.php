@@ -31,7 +31,7 @@
                 <h2 class="font-black text-base text-base-content">بازی تک‌نفره مقابل هوش مصنوعی انسان‌نما (Singleplayer)</h2>
             </div>
             <p class="text-xs text-base-content/75 leading-relaxed">
-                بدون انتظار برای بازیکن دیگر! ۱ تا ۱۹ رقیب AI با ۵ تیپ شخصیتی و ۴ سطح سختی، مدت دقیقه‌ای، توقف/سرعت 1x–240x و چت و مذاکره زنده انتخاب کنید.
+                بدون انتظار برای بازیکن دیگر! ۱ تا ۱۹ رقیب AI با ۵ تیپ شخصیتی و ۴ سطح سختی، مدت دقیقه‌ای، توقف/سرعت <bdi dir="ltr">1x–240x</bdi> و چت و مذاکره زنده انتخاب کنید.
             </p>
         </div>
         <a href="{{ route('singleplayer.setup') }}" wire:navigate class="btn btn-info font-black min-h-[44px] w-full sm:w-auto shrink-0">
@@ -62,34 +62,34 @@
         x-show="!hidden"
         class="rounded-2xl bg-gradient-to-l from-amber-500/12 via-base-100 to-base-100 dark:from-amber-950/35 dark:via-slate-900 dark:to-slate-900 border border-amber-500/40 p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4"
     >
-        <div class="space-y-1.5 flex-1 min-w-0">
+        <div class="space-y-2 flex-1 min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
                 <span class="w-8 h-8 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
                     <x-icon name="academic-cap" class="w-4 h-4" />
                 </span>
-                <span class="badge badge-warning badge-sm text-slate-950 font-black">آکادمی ۱۲ فصلی + تور ۱۰ مأموریتی</span>
                 <h2 class="font-black text-sm sm:text-base text-base-content">راهنمای جامع فرماندهان تازه‌کار تا استاد بزرگ</h2>
-            </div>
-            <p class="text-xs text-base-content/75 leading-relaxed">
-                از قوانین شطرنج، تفکیک مسافری/باری و محاسبه سوخت ICAO تا رادار ۶۰fps، ۱۳ فرمان ATC، اضطرارهای ۸گانه MAYDAY و شکست هوش مصنوعی Grandmaster را همراه با ۴ ماشین‌حساب زنده یاد بگیرید.
-            </p>
-            @if($academyProgress)
-                <div class="flex items-center gap-3 pt-1 max-w-md">
-                    <progress class="progress {{ $academyProgress['is_complete'] ? 'progress-success' : 'progress-warning' }} flex-1 h-2"
-                              value="{{ $academyProgress['completed_count'] }}" max="{{ $academyProgress['total_count'] }}"></progress>
-                    <span class="text-[11px] font-black tabular-nums-ltr text-amber-700 dark:text-amber-400 shrink-0">
+                <span class="badge badge-warning badge-sm text-slate-950 font-black">آکادمی ۱۲ فصلی + تور ۱۰ مأموریتی</span>
+                @if($academyProgress)
+                    <span class="badge badge-sm {{ $academyProgress['is_complete'] ? 'badge-success' : 'badge-ghost border border-amber-500/45 text-amber-700 dark:text-amber-400' }} font-black tabular-nums-ltr">
                         {{ $academyProgress['completed_count'] }}/{{ $academyProgress['total_count'] }} مأموریت
                     </span>
-                </div>
+                @endif
+            </div>
+            <p class="text-xs text-base-content/75 leading-relaxed">
+                از قوانین شطرنج، تفکیک مسافری/باری و محاسبه سوخت <bdi dir="ltr">ICAO</bdi> تا رادار <bdi dir="ltr">60fps</bdi>، ۱۳ فرمان <bdi dir="ltr">ATC</bdi>، اضطرارهای ۸گانه <bdi dir="ltr">MAYDAY</bdi> و شکست هوش مصنوعی <bdi dir="ltr">Grandmaster</bdi> را همراه با ۴ ماشین‌حساب زنده یاد بگیرید.
+            </p>
+            @if($academyProgress)
+                <progress class="progress {{ $academyProgress['is_complete'] ? 'progress-success' : 'progress-warning' }} w-full max-w-md h-2 block"
+                          value="{{ $academyProgress['completed_count'] }}" max="{{ $academyProgress['total_count'] }}"></progress>
             @endif
         </div>
         <div class="flex items-center gap-2 shrink-0 flex-wrap">
-            <a href="{{ $lobbyAcademyUrl }}" wire:navigate class="btn btn-warning btn-sm text-slate-950 font-black min-h-[40px] gap-1.5">
-                <x-icon name="book-open" class="w-4 h-4" />
+            <a href="{{ $lobbyAcademyUrl }}" wire:navigate class="btn btn-warning btn-sm text-slate-950 font-black min-h-[44px] gap-1.5 px-4">
+                <x-icon name="book-open" class="w-4 h-4 shrink-0" />
                 <span>ورود به آکادمی پرواز</span>
             </a>
             <button type="button" @click="hide()" aria-label="بستن بنر آکادمی"
-                    class="btn btn-ghost btn-sm btn-circle min-h-[40px] min-w-[40px] text-base-content/60">
+                    class="btn btn-ghost btn-sm btn-circle min-h-[44px] min-w-[44px] text-base-content/70">
                 <x-icon name="close" class="w-4 h-4" />
             </button>
         </div>
@@ -117,8 +117,8 @@
                                 <div class="text-xs text-base-content/75 mt-1 leading-relaxed">
                                     ایرلاین: <strong class="text-base-content">{{ $my->name }}</strong>
                                     ({{ $my->homeAirport?->airport?->city_fa }} — <span class="tabular-nums-ltr">{{ $my->homeAirport?->airport?->iata_code }}</span>)
-                                    • رتبه <strong class="text-amber-700 dark:text-amber-400">#{{ $my->rank_cached }}</strong>
-                                    • Net Worth: <strong class="tabular-nums-ltr text-amber-700 dark:text-amber-400">${{ number_format($my->net_worth_cached) }}</strong>
+                                    • رتبه <strong class="text-amber-700 dark:text-amber-400 tabular-nums-ltr">#{{ $my->rank_cached }}</strong>
+                                    • <bdi dir="ltr">Net Worth</bdi>: <strong class="tabular-nums-ltr text-amber-700 dark:text-amber-400">${{ number_format($my->net_worth_cached) }}</strong>
                                 </div>
                             </div>
                         </div>
@@ -258,7 +258,7 @@
                 </div>
                 <p>• تمام کشورها با اقتصاد پایه ۱۰۰٪ برابر شروع می‌کنند.</p>
                 <p>• سرمایه اولیه: <strong class="text-emerald-700 dark:text-emerald-400 tabular-nums-ltr">${{ number_format((int) config('game.starting_cash', 50_000_000)) }}</strong></p>
-                <p>• ناوگان پایه: <strong>۱ فروند Boeing 737-700</strong> (بُرد ۶٬۵۰۰ کیلومتر)</p>
+                <p>• ناوگان پایه: <strong>۱ فروند <bdi dir="ltr">Boeing 737-700</bdi></strong> (بُرد ۶٬۵۰۰ کیلومتر)</p>
                 <p>• فرودگاه سطح ۱ در تمام ۴ ماژول (۶ اسلات آزاد)</p>
                 <p>• فرودگاه‌های بدون بازیکن با تعرفه دولتی بی‌طرف فعال می‌مانند.</p>
             </div>

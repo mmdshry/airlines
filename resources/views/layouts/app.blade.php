@@ -25,6 +25,9 @@
     @livewireStyles
 </head>
 <body class="min-h-screen bg-base-200 text-base-content antialiased selection:bg-amber-400 selection:text-slate-950">
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:start-4 focus:z-[100] focus:btn focus:btn-warning focus:btn-sm focus:text-slate-950 focus:font-black">
+        پرش به محتوای اصلی
+    </a>
     <div class="min-h-screen flex flex-col">
         <livewire:layout.navigation :match="$match ?? null" />
 
@@ -38,7 +41,7 @@
             </header>
         @endif
 
-        <main class="flex-1 pb-10">
+        <main id="main-content" class="flex-1 pb-10">
             {{ $slot }}
         </main>
     </div>

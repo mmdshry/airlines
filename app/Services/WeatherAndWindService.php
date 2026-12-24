@@ -8,9 +8,18 @@ use App\Models\DiversionAirport;
 use App\Models\GameMatch;
 use App\Models\MatchWeatherState;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 class WeatherAndWindService
 {
+    /** @var array<string, MatchWeatherState> */
+    private static array $stateCache = [];
+
+    /** @var array<int, Collection<int, DiversionAirport>> */
+    private static array $diversionAirportsByApp = [];
+
+    private static ?int $hooksRegisteredAppId = null;
+
     /** @var array<int, array{name: string, lat: float, lng: float, dLat: float, dLng: float}> */
     private const STORM_CORRIDORS = [
         ['name' => 'سلول طوفانی آتلانتیک شمالی', 'lat' => 48.5, 'lng' => -32.0, 'dLat' => 0.12, 'dLng' => 0.45],
@@ -28,15 +37,110 @@ class WeatherAndWindService
     public function __construct(
         private readonly RunwayGeometryService $runways,
         private readonly GeoCalculator $geo,
-    ) {}
+    ) {
+        $this->ensureModelHooks();
+    }
+
+    /**
+     * Clears static per-request/per-tick weather state memoization cleanly (call on match reset/tests).
+     */
+    public static function clearCache(?int $matchId = null): void
+    {
+        if ($matchId === null) {
+            self::$stateCache = [];
+            self::$diversionAirportsByApp = [];
+
+            return;
+        }
+
+        $needle = ":{$matchId}:";
+        foreach (array_keys(self::$stateCache) as $k) {
+            if (str_contains($k, $needle)) {
+                unset(self::$stateCache[$k]);
+            }
+        }
+    }
+
+    private function ensureModelHooks(): void
+    {
+        $appId = spl_object_id(app());
+        if (self::$hooksRegisteredAppId === $appId) {
+            return;
+        }
+
+        // Fresh Laravel application container (e.g. new test case or worker boot) -> flush stale caches!
+        self::$stateCache = [];
+        self::$diversionAirportsByApp = [];
+        self::$hooksRegisteredAppId = $appId;
+
+        MatchWeatherState::saved(static function (MatchWeatherState $m): void {
+            self::clearCache((int) $m->game_match_id);
+        });
+        MatchWeatherState::deleted(static function (MatchWeatherState $m): void {
+            self::clearCache((int) $m->game_match_id);
+        });
+        GameMatch::created(static function (GameMatch $m): void {
+            self::clearCache((int) $m->id);
+        });
+    }
+
+    private function cacheKey(GameMatch $match): string
+    {
+        $appId = spl_object_id(app());
+        $gameMin = (int) ($match->game_clock_minutes ?? 0);
+
+        return "{$appId}:{$match->id}:{$gameMin}";
+    }
+
+    private function resolveWeatherState(GameMatch $match): ?MatchWeatherState
+    {
+        $this->ensureModelHooks();
+
+        if ($match->relationLoaded('weatherState') && $match->weatherState instanceof MatchWeatherState) {
+            $loaded = $match->weatherState;
+            self::$stateCache[$this->cacheKey($match)] = $loaded;
+
+            return $loaded;
+        }
+
+        $key = $this->cacheKey($match);
+        if (isset(self::$stateCache[$key])) {
+            return self::$stateCache[$key];
+        }
+
+        $state = $match->weatherState()->first();
+        if ($state !== null) {
+            self::$stateCache[$key] = $state;
+            $match->setRelation('weatherState', $state);
+        }
+
+        return $state;
+    }
+
+    /**
+     * @return Collection<int, DiversionAirport>
+     */
+    private function cachedDiversionAirports(): Collection
+    {
+        $this->ensureModelHooks();
+        $appId = spl_object_id(app());
+        if (! isset(self::$diversionAirportsByApp[$appId])) {
+            self::$diversionAirportsByApp[$appId] = DiversionAirport::all();
+        }
+
+        return self::$diversionAirportsByApp[$appId];
+    }
 
     /**
      * Ensures MatchWeatherState exists and deterministically ticks METARs for all 20 hubs
-     * + 77 DiversionAirports, upper-air Jetstream parameters, and en-route convective storm cells.
+     * + 77 DiversionAirports (refreshed every 120 game minutes), upper-air Jetstream parameters,
+     * and en-route convective storm cells.
      */
     public function ensureAndTickWeather(GameMatch $match, float $gameHoursDelta = 0.0): MatchWeatherState
     {
-        $state = MatchWeatherState::firstOrCreate(
+        $this->ensureModelHooks();
+
+        $state = $this->resolveWeatherState($match) ?? MatchWeatherState::firstOrCreate(
             ['game_match_id' => $match->id],
             [
                 'hub_metars_json' => [],
@@ -54,14 +158,23 @@ class WeatherAndWindService
         $jetstream = is_array($state->jetstream_json) ? $state->jetstream_json : [];
         $storms = is_array($state->enroute_storms_json) ? $state->enroute_storms_json : [];
 
-        $bucket = (int) floor($gameMin / 30); // Smooth deterministic weather shift every 30 game minutes
+        $bucket = (int) floor($gameMin / 30); // Smooth deterministic hub weather shift every 30 game minutes
+        $divBucket = (int) floor($gameMin / 120); // Refresh 77 diversion METARs every 120 game minutes
         $needsFullInit = empty($hubMetars) || empty($divMetars) || empty($jetstream);
         $lastBucket = (int) ($jetstream['bucket'] ?? -1);
-        $shouldRefreshMetars = $needsFullInit || ($bucket !== $lastBucket) || ($gameHoursDelta >= 0.5);
+        $lastDivBucket = (int) ($jetstream['div_bucket'] ?? -1);
+        $shouldRefreshHubMetars = $needsFullInit || ($bucket !== $lastBucket);
+        $shouldRefreshDivMetars = empty($divMetars) || ($divBucket !== $lastDivBucket);
+
+        $hubMetarsDirty = false;
+        $divMetarsDirty = false;
+        $jetstreamDirty = false;
 
         // 1. Update upper-air Jetstream state
-        if ($needsFullInit || $shouldRefreshMetars) {
+        if ($needsFullInit || $shouldRefreshHubMetars || $shouldRefreshDivMetars) {
             $jetstream = $this->computeJetstreamState($match->id, $season, $gameMin, $bucket);
+            $jetstream['div_bucket'] = $shouldRefreshDivMetars ? $divBucket : $lastDivBucket;
+            $jetstreamDirty = true;
         }
 
         // 2. Load match hub airports (including active storm flags & runway_level)
@@ -77,7 +190,7 @@ class WeatherAndWindService
             $forcedStorm = $ma->isUnderStorm();
             $existing = $hubMetars[$iata] ?? null;
 
-            if ($shouldRefreshMetars || $existing === null || (bool) ($existing['is_storm'] ?? false) !== $forcedStorm) {
+            if ($shouldRefreshHubMetars || $existing === null || (bool) ($existing['is_storm'] ?? false) !== $forcedStorm) {
                 $metar = $this->generateAirportMetar(
                     matchId: $match->id,
                     iata: $iata,
@@ -93,6 +206,7 @@ class WeatherAndWindService
                     diversionAirport: null,
                 );
                 $hubMetars[$iata] = $metar;
+                $hubMetarsDirty = true;
 
                 if ($ma->active_runway_id !== $metar['active_runway_id']) {
                     $runwayUpdates[] = ['ma' => $ma, 'rwy' => $metar['active_runway_id']];
@@ -105,10 +219,9 @@ class WeatherAndWindService
             $upd['ma']->update(['active_runway_id' => $upd['rwy']]);
         }
 
-        // 3. Generate / evolve METARs for all 77 DiversionAirports
-        if ($shouldRefreshMetars || empty($divMetars)) {
-            $diversions = DiversionAirport::all();
-            foreach ($diversions as $div) {
+        // 3. Generate / evolve METARs for all 77 DiversionAirports lazily (every 120 game mins)
+        if ($shouldRefreshDivMetars) {
+            foreach ($this->cachedDiversionAirports() as $div) {
                 $iata = strtoupper((string) $div->iata_code);
                 $divMetars[$iata] = $this->generateAirportMetar(
                     matchId: $match->id,
@@ -119,26 +232,39 @@ class WeatherAndWindService
                     elevationFt: (int) ($div->elevation_ft ?? 0),
                     season: $season,
                     gameMin: $gameMin,
-                    bucket: $bucket,
+                    bucket: $divBucket,
                     forcedStorm: false,
                     runwayLevel: 4,
                     diversionAirport: $div,
                 );
             }
+            $divMetarsDirty = true;
         }
 
         // 4. Evolve en-route storm cells (drift, expire, spawn) scaled by effectiveTimeScale
         $storms = $this->tickEnrouteStorms($match, $storms, $gameHoursDelta, $season, $gameMin);
 
-        $state->update([
-            'hub_metars_json' => $hubMetars,
-            'diversion_metars_json' => $divMetars,
+        $updatePayload = [
             'enroute_storms_json' => $storms,
-            'jetstream_json' => $jetstream,
             'last_updated_at' => now(),
-        ]);
+        ];
+        if ($hubMetarsDirty) {
+            $updatePayload['hub_metars_json'] = $hubMetars;
+        }
+        if ($divMetarsDirty) {
+            $updatePayload['diversion_metars_json'] = $divMetars;
+        }
+        if ($jetstreamDirty) {
+            $updatePayload['jetstream_json'] = $jetstream;
+        }
 
-        return $state->fresh();
+        $state->update($updatePayload);
+
+        // Memoize updated state under current (match_id, game_clock_minutes) so steps 2..15 run 0 extra SELECTs!
+        self::$stateCache[$this->cacheKey($match)] = $state;
+        $match->setRelation('weatherState', $state);
+
+        return $state;
     }
 
     /**
@@ -147,7 +273,7 @@ class WeatherAndWindService
     public function getHubMetar(GameMatch $match, string $iata): array
     {
         $code = strtoupper($iata);
-        $state = $match->relationLoaded('weatherState') ? $match->weatherState : $match->weatherState()->first();
+        $state = $this->resolveWeatherState($match);
         if (! $state || empty($state->hub_metars_json)) {
             $state = $this->ensureAndTickWeather($match, 0.0);
         }
@@ -183,7 +309,7 @@ class WeatherAndWindService
     public function getDiversionMetar(GameMatch $match, DiversionAirport $airport): array
     {
         $code = strtoupper((string) $airport->iata_code);
-        $state = $match->relationLoaded('weatherState') ? $match->weatherState : $match->weatherState()->first();
+        $state = $this->resolveWeatherState($match);
         if (! $state || empty($state->diversion_metars_json)) {
             $state = $this->ensureAndTickWeather($match, 0.0);
         }
@@ -205,7 +331,7 @@ class WeatherAndWindService
             elevationFt: (int) ($airport->elevation_ft ?? 0),
             season: $season,
             gameMin: $gameMin,
-            bucket: (int) floor($gameMin / 30),
+            bucket: (int) floor($gameMin / 120),
             forcedStorm: false,
             runwayLevel: 4,
             diversionAirport: $airport,
@@ -222,7 +348,7 @@ class WeatherAndWindService
      */
     public function windVectorAt(GameMatch $match, float $lat, float $lng, int $altFt): array
     {
-        $state = $match->relationLoaded('weatherState') ? $match->weatherState : $match->weatherState()->first();
+        $state = $this->resolveWeatherState($match);
         $jet = is_array($state?->jetstream_json) && ! empty($state->jetstream_json)
             ? $state->jetstream_json
             : $this->computeJetstreamState(
@@ -322,7 +448,7 @@ class WeatherAndWindService
             return null;
         }
 
-        $state = $match->relationLoaded('weatherState') ? $match->weatherState : $match->weatherState()->first();
+        $state = $this->resolveWeatherState($match);
         if (! $state) {
             return null;
         }
@@ -388,6 +514,9 @@ class WeatherAndWindService
             'enroute_storms_json' => $shifted,
             'last_updated_at' => now(),
         ]);
+
+        self::$stateCache[$this->cacheKey($match)] = $state;
+        $match->setRelation('weatherState', $state);
     }
 
     /**

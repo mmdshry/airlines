@@ -14,13 +14,14 @@
 >
     @if($isOpen)
         <!-- Backdrop -->
-        <div class="fixed inset-0 z-[65] bg-slate-950/55 backdrop-blur-xs"
+        <div class="fixed inset-0 z-[59] bg-slate-950/55 backdrop-blur-xs"
              wire:click="closeDrawer"
              aria-hidden="true"></div>
 
-        <!-- Slide-Over Chat & Diplomacy Drawer (Left Side in RTL — Zero Collision) -->
+        <!-- Slide-Over Chat & Diplomacy Drawer (Left Side in RTL — border-s faces content) -->
         <aside role="dialog" aria-modal="true" aria-label="کانال مذاکره و چت اتاق"
-               class="fixed inset-y-0 left-0 z-[70] w-full sm:w-96 max-w-full bg-base-100 text-base-content border-e border-base-300 shadow-2xl flex flex-col overscroll-contain">
+               x-init="$nextTick(() => $refs.chatCloseBtn?.focus())"
+               class="fixed inset-y-0 left-0 z-[60] w-full sm:w-96 max-w-full bg-base-100 text-base-content border-s border-base-300 shadow-2xl flex flex-col overscroll-contain">
             <!-- Drawer Header -->
             <div class="bg-base-200 px-4 py-3 flex items-center justify-between border-b border-base-300 shrink-0">
                 <div class="flex items-center gap-2 min-w-0">
@@ -29,11 +30,11 @@
                     </span>
                     <div class="min-w-0">
                         <h3 class="font-black text-sm text-base-content truncate">کانال مذاکره و چت اتاق</h3>
-                        <p class="text-[11px] text-base-content/65 truncate">{{ $match->name }}</p>
+                        <p class="text-[11px] text-base-content/70 truncate">{{ $match->name }}</p>
                     </div>
                 </div>
-                <button type="button" wire:click="closeDrawer" aria-label="بستن چت"
-                        class="btn btn-sm btn-ghost btn-square min-h-[40px] min-w-[40px]">
+                <button type="button" x-ref="chatCloseBtn" wire:click="closeDrawer" aria-label="بستن چت"
+                        class="btn btn-sm btn-ghost btn-square min-h-[44px] min-w-[44px]">
                     <x-icon name="close" class="w-4 h-4" />
                 </button>
             </div>
@@ -41,7 +42,7 @@
             <!-- Channel Selector -->
             <div class="p-3 bg-base-200/50 border-b border-base-300 shrink-0">
                 <label for="chat_recipient" class="form-label mb-1">کانال گفتگو</label>
-                <select id="chat_recipient" wire:model.live="recipientAirlineId" class="select select-bordered select-sm w-full bg-base-100 min-h-[40px]">
+                <select id="chat_recipient" wire:model.live="recipientAirlineId" class="select select-bordered select-sm w-full bg-base-100 min-h-[44px]">
                     <option value="">چت عمومی اتاق مسابقه</option>
                     @foreach($rivals as $rival)
                         <option value="{{ $rival->id }}">مذاکره خصوصی با {{ $rival->name }}{{ $rival->is_ai ? ' (' . $rival->aiBadgeLabel() . ')' : '' }}</option>
@@ -61,7 +62,7 @@
                                     <span>{{ $m->sender->name }}</span>
                                     <x-ai-badge :airline="$m->sender" compact />
                                 </span>
-                                <span class="text-[10px] text-base-content/55 tabular-nums-ltr">
+                                <span class="text-[10px] text-base-content/70 tabular-nums-ltr">
                                     {{ \Morilog\Jalali\Jalalian::fromCarbon($m->created_at)->format('H:i') }}
                                 </span>
                             </div>
@@ -69,10 +70,10 @@
                         </div>
                     </div>
                 @empty
-                    <div class="flex flex-col items-center justify-center text-center text-base-content/60 py-14 gap-2">
+                    <div class="flex flex-col items-center justify-center text-center text-base-content/70 py-14 gap-2">
                         <x-icon name="chat" class="w-8 h-8 opacity-40" />
                         <p class="text-xs">هنوز پیامی در این کانال ارسال نشده است.</p>
-                        <p class="text-[11px] text-base-content/50">مذاکره برای قرارداد مسیر یا ائتلاف را از همینجا شروع کنید.</p>
+                        <p class="text-[11px] text-base-content/70">مذاکره برای قرارداد مسیر یا ائتلاف را از همینجا شروع کنید.</p>
                     </div>
                 @endforelse
             </div>
@@ -83,9 +84,9 @@
                     <label for="chat_message_body" class="sr-only">متن پیام</label>
                     <input wire:model="messageBody" id="chat_message_body" type="text" maxlength="500"
                            placeholder="پیام مذاکره بنویسید..."
-                           class="input input-bordered input-sm flex-1 min-w-0 bg-base-100 min-h-[42px]" />
+                           class="input input-bordered input-sm flex-1 min-w-0 bg-base-100 min-h-[44px]" />
                     <button type="submit" wire:loading.attr="disabled" wire:target="send"
-                            class="btn btn-warning btn-sm text-slate-950 font-black min-h-[42px] px-4 shrink-0">
+                            class="btn btn-warning btn-sm text-slate-950 font-black min-h-[44px] px-4 shrink-0">
                         <span wire:loading.remove wire:target="send">ارسال</span>
                         <span wire:loading wire:target="send" class="loading loading-spinner loading-xs"></span>
                     </button>

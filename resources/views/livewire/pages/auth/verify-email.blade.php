@@ -191,13 +191,13 @@ new #[Layout('layouts.guest')] class extends Component
             </span>
             <div>
                 <h2 class="text-xl font-black text-base-content">تأیید آدرس ایمیل</h2>
-                <p class="text-[11px] text-base-content/60">کد ۶رقمی یک‌بارمصرف • اعتبار ۱۰ دقیقه</p>
+                <p class="text-[11px] text-base-content/70">کد ۶رقمی یک‌بارمصرف • اعتبار ۱۰ دقیقه</p>
             </div>
         </div>
 
-        <p class="text-xs text-base-content/75 leading-relaxed">
+        <p class="text-xs text-base-content/80 leading-relaxed">
             کد تأیید ۶رقمی به آدرس ایمیل
-            <code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]" dir="ltr">{{ Auth::user()?->email }}</code>
+            <bdi dir="ltr"><code class="px-1.5 py-0.5 rounded bg-base-200 text-amber-700 dark:text-amber-400 font-mono text-[11px]">{{ Auth::user()?->email }}</code></bdi>
             ارسال شده است. کد دریافتی را در کادر زیر وارد کنید.
         </p>
     </div>
@@ -220,7 +220,7 @@ new #[Layout('layouts.guest')] class extends Component
         <div>
             <label for="otp_code" class="form-label flex items-center justify-between">
                 <span>کد تأیید ۶رقمی</span>
-                <span class="text-[11px] font-normal text-base-content/60">ارقام فارسی یا انگلیسی</span>
+                <span class="text-[11px] font-normal text-base-content/70">ارقام فارسی یا انگلیسی</span>
             </label>
             <input
                 wire:model="code"
@@ -263,7 +263,7 @@ new #[Layout('layouts.guest')] class extends Component
                 wire:loading.attr="disabled"
                 wire:target="sendVerification,resendCode"
                 :disabled="remaining > 0"
-                class="btn btn-outline btn-sm min-h-[42px] flex-1"
+                class="btn btn-outline btn-sm min-h-[44px] flex-1"
             >
                 <span wire:loading.remove wire:target="sendVerification,resendCode">
                     <span x-show="remaining > 0" x-cloak>
@@ -282,7 +282,7 @@ new #[Layout('layouts.guest')] class extends Component
             <button
                 wire:click="logout"
                 type="button"
-                class="btn btn-ghost btn-sm min-h-[42px]"
+                class="btn btn-ghost btn-sm min-h-[44px]"
             >
                 خروج از حساب
             </button>

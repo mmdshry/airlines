@@ -44,7 +44,7 @@
                 <table class="table table-xs w-full">
                     <thead>
                         <tr class="bg-base-200">
-                            <th class="sticky right-0 z-10 bg-base-200">شاخص فنی واقعی</th>
+                            <th class="sticky start-0 z-20 bg-base-200">شاخص فنی واقعی</th>
                             @foreach($comparedModels as $cm)
                                 <th>
                                     <div class="flex items-center gap-2 min-w-[150px]">
@@ -59,38 +59,38 @@
                     </thead>
                     <tbody>
                         <tr>
-                            <th class="sticky right-0 z-10 bg-base-100 text-xs">قیمت واقعی بازار</th>
+                            <th class="sticky start-0 z-10 bg-base-100 text-xs">قیمت واقعی بازار</th>
                             @foreach($comparedModels as $cm)
-                                <td class="font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr">${{ number_format($cm->purchase_price) }}</td>
+                                <td class="font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($cm->purchase_price) }}</bdi></td>
                             @endforeach
                         </tr>
                         <tr>
-                            <th class="sticky right-0 z-10 bg-base-100 text-xs">بُرد / ماخ / V-Rotate</th>
-                            @foreach($comparedModels as $cm)<td class="tabular-nums-ltr">{{ number_format($cm->range_km) }} km • M{{ number_format((float) $cm->cruise_mach, 2) }} • {{ $cm->v_rotate_kts }}kt</td>@endforeach
+                            <th class="sticky start-0 z-10 bg-base-100 text-xs">بُرد / ماخ / V-Rotate</th>
+                            @foreach($comparedModels as $cm)<td class="tabular-nums-ltr"><bdi dir="ltr">{{ number_format($cm->range_km) }} km • M{{ number_format((float) $cm->cruise_mach, 2) }} • {{ $cm->v_rotate_kts }}kt</bdi></td>@endforeach
                         </tr>
                         <tr>
-                            <th class="sticky right-0 z-10 bg-base-100 text-xs">باند تیک‌آف / فرود (متر)</th>
-                            @foreach($comparedModels as $cm)<td class="tabular-nums-ltr">{{ number_format($cm->takeoff_runway_m) }}m / {{ number_format($cm->landing_runway_m) }}m</td>@endforeach
+                            <th class="sticky start-0 z-10 bg-base-100 text-xs">باند تیک‌آف / فرود (متر)</th>
+                            @foreach($comparedModels as $cm)<td class="tabular-nums-ltr"><bdi dir="ltr">{{ number_format($cm->takeoff_runway_m) }}m / {{ number_format($cm->landing_runway_m) }}m</bdi></td>@endforeach
                         </tr>
                         <tr>
-                            <th class="sticky right-0 z-10 bg-base-100 text-xs">ظرفیت (حالت مجزا)</th>
+                            <th class="sticky start-0 z-10 bg-base-100 text-xs">ظرفیت (حالت مجزا)</th>
                             @foreach($comparedModels as $cm)
                                 <td class="tabular-nums-ltr font-bold">
                                     @if($cm->isCargoOnly())
-                                        <span class="text-orange-700 dark:text-orange-400">باری {{ number_format($cm->effectiveCargoKg()) }} kg</span>
+                                        <span class="text-orange-700 dark:text-orange-400">باری <bdi dir="ltr">{{ number_format($cm->effectiveCargoKg()) }} kg</bdi></span>
                                     @else
-                                        <span>{{ $cm->base_seats }} صندلی (سقف {{ $cm->max_exit_seats }})</span>
+                                        <span><bdi dir="ltr">{{ $cm->base_seats }}</bdi> صندلی (سقف <bdi dir="ltr">{{ $cm->max_exit_seats }}</bdi>)</span>
                                     @endif
                                 </td>
                             @endforeach
                         </tr>
                         <tr>
-                            <th class="sticky right-0 z-10 bg-base-100 text-xs">Max Payload / Max Fuel</th>
-                            @foreach($comparedModels as $cm)<td class="tabular-nums-ltr">{{ number_format($cm->max_payload_kg) }} kg / {{ number_format($cm->max_fuel_kg) }} kg</td>@endforeach
+                            <th class="sticky start-0 z-10 bg-base-100 text-xs">Max Payload / Max Fuel</th>
+                            @foreach($comparedModels as $cm)<td class="tabular-nums-ltr"><bdi dir="ltr">{{ number_format($cm->max_payload_kg) }} kg / {{ number_format($cm->max_fuel_kg) }} kg</bdi></td>@endforeach
                         </tr>
                         <tr>
-                            <th class="sticky right-0 z-10 bg-base-100 text-xs">خدمه و هزینه ساعتی کرو</th>
-                            @foreach($comparedModels as $cm)<td class="tabular-nums-ltr">{{ $cm->crew_pilots }} خلبان + {{ $cm->crew_cabin }} کابین • ${{ number_format($cm->crew_cost_per_hour) }}/h</td>@endforeach
+                            <th class="sticky start-0 z-10 bg-base-100 text-xs">خدمه و هزینه ساعتی کرو</th>
+                            @foreach($comparedModels as $cm)<td class="tabular-nums-ltr"><bdi dir="ltr">{{ $cm->crew_pilots }}</bdi> خلبان + <bdi dir="ltr">{{ $cm->crew_cabin }}</bdi> کابین • <bdi dir="ltr">${{ number_format($cm->crew_cost_per_hour) }}/h</bdi></td>@endforeach
                         </tr>
                     </tbody>
                 </table>
@@ -127,8 +127,20 @@
                         <img src="{{ $plane->image_url }}" alt="{{ $plane->name }}" class="max-h-28 object-contain" />
                         <span class="absolute top-2.5 right-2.5 badge badge-sm {{ $ac->status->badgeClass() }} font-bold">{{ $ac->status->labelFa() }}</span>
                         <span class="absolute top-2.5 left-2.5 badge badge-sm badge-neutral tabular-nums-ltr font-black">{{ $ac->callsign }}</span>
-                        <span class="absolute bottom-2 right-2.5 badge badge-xs font-black {{ $isCargoAc ? 'badge-warning text-slate-950' : ($isVipAc ? 'badge-secondary' : 'badge-info') }}">
-                            {{ $ac->isP2fConverted() ? '📦 P2F باری' : ($isCargoAc ? '📦 باری CARGO' : ($isVipAc ? '👑 VIP اختصاصی' : '✈ مسافری')) }}
+                        <span class="absolute bottom-2 right-2.5 badge badge-xs font-black gap-1 {{ $isCargoAc ? 'badge-warning text-slate-950' : ($isVipAc ? 'badge-secondary' : 'badge-info') }}">
+                            @if($ac->isP2fConverted())
+                                <x-icon name="box" class="w-3 h-3 shrink-0" />
+                                <span>P2F باری</span>
+                            @elseif($isCargoAc)
+                                <x-icon name="box" class="w-3 h-3 shrink-0" />
+                                <span>باری CARGO</span>
+                            @elseif($isVipAc)
+                                <x-icon name="sparkles" class="w-3 h-3 shrink-0" />
+                                <span>VIP اختصاصی</span>
+                            @else
+                                <x-icon name="plane" class="w-3 h-3 shrink-0" />
+                                <span>مسافری</span>
+                            @endif
                         </span>
                     </div>
 
@@ -137,27 +149,30 @@
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0">
                                     <div class="font-black text-sm text-base-content truncate">{{ $plane->name }}</div>
-                                    <div class="text-[11px] text-base-content/65">{{ $plane->category->labelFa() }} • {{ $ac->cabin_layout->labelFa() }}</div>
+                                    <div class="text-[11px] text-base-content/70">{{ $plane->category->labelFa() }} • {{ $ac->cabin_layout->labelFa() }}</div>
                                     @if($isWetLeased)
                                         <span class="badge badge-xs badge-info font-bold mt-1">Wet Lease (کرو، بیمه و تعمیرات با موجر)</span>
                                     @endif
                                 </div>
                                 <div class="text-end shrink-0">
-                                    <div class="font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr">${{ number_format($ac->depreciatedValue()) }}</div>
-                                    <div class="text-[10px] text-base-content/55">ارزش روز</div>
+                                    <div class="font-black text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($ac->depreciatedValue()) }}</bdi></div>
+                                    <div class="text-[10px] text-base-content/70">ارزش روز</div>
                                 </div>
                             </div>
 
                             <!-- DIVERTED_GROUNDED Alert Box -->
                             @if($ac->isGroundedAtDiversion())
                                 <div class="p-2.5 rounded-xl bg-error/15 border border-error/50 text-red-800 dark:text-rose-200 space-y-1.5">
-                                    <div class="font-black">🆘 زمین‌گیر پس از فرود اضطراری در {{ $ac->currentDiversionAirport?->city_fa ?? $ac->currentAirport?->airport?->city_fa }} ({{ $ac->currentDiversionAirport?->iata_code ?? $ac->currentAirport?->airport?->iata_code }})</div>
+                                    <div class="font-black flex items-start gap-1.5">
+                                        <x-icon name="shield-alert" class="w-4 h-4 shrink-0 mt-0.5" />
+                                        <span>زمین‌گیر پس از فرود اضطراری در {{ $ac->currentDiversionAirport?->city_fa ?? $ac->currentAirport?->airport?->city_fa }} (<bdi dir="ltr" class="tabular-nums-ltr">{{ $ac->currentDiversionAirport?->iata_code ?? $ac->currentAirport?->airport?->iata_code }}</bdi>)</span>
+                                    </div>
                                     <div class="flex flex-wrap gap-1.5">
                                         <button type="button" wire:click="quickFerryFromDiversion({{ $ac->id }})" wire:loading.attr="disabled"
-                                                class="btn btn-xs btn-error font-black min-h-[32px]">
+                                                class="btn btn-xs btn-error font-black min-h-[38px]">
                                             اعزام Ferry بازگشت به هاب اصلی
                                         </button>
-                                        <button type="button" wire:click="openFerryModal({{ $ac->id }})" class="btn btn-xs btn-outline btn-error min-h-[32px]">
+                                        <button type="button" wire:click="openFerryModal({{ $ac->id }})" class="btn btn-xs btn-outline btn-error min-h-[38px]">
                                             انتخاب هاب مقصد
                                         </button>
                                     </div>
@@ -167,9 +182,12 @@
                             <!-- P2F_CONVERTING Progress Box -->
                             @if($ac->isP2fConverting())
                                 <div class="p-2.5 rounded-xl bg-accent/15 border border-accent/50 text-base-content space-y-1">
-                                    <div class="font-black text-accent">🔧 در خط تبدیل ساختاری P2F به باری خالص ({{ number_format($plane->p2f_cargo_capacity_kg) }} kg)</div>
+                                    <div class="font-black text-purple-700 dark:text-accent flex items-center gap-1.5">
+                                        <x-icon name="box" class="w-4 h-4 shrink-0" />
+                                        <span>در خط تبدیل ساختاری P2F به باری خالص (<bdi dir="ltr" class="tabular-nums-ltr">{{ number_format($plane->p2f_cargo_capacity_kg) }} kg</bdi>)</span>
+                                    </div>
                                     @if($ac->p2f_completes_at)
-                                        <div class="text-[10.5px] text-base-content/75">تکمیل تخمینی: <strong class="tabular-nums-ltr">{{ \Morilog\Jalali\Jalalian::fromCarbon($ac->p2f_completes_at)->format('H:i:s') }}</strong></div>
+                                        <div class="text-[10.5px] text-base-content/75">تکمیل تخمینی: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ \Morilog\Jalali\Jalalian::fromCarbon($ac->p2f_completes_at)->format('H:i:s') }}</bdi></strong></div>
                                     @endif
                                 </div>
                             @endif
@@ -177,26 +195,26 @@
                             <!-- Strict 2-Mode Core Telemetry Box (ZERO belly cargo on passenger/private planes!) -->
                             <div class="grid grid-cols-3 gap-1.5 text-center bg-base-200/70 rounded-xl p-2 border border-base-300/60">
                                 <div>
-                                    <div class="text-[10px] text-base-content/60">مکان فعلی</div>
-                                    <div class="font-bold text-base-content tabular-nums-ltr">{{ $ac->currentDiversionAirport?->iata_code ?? $ac->currentAirport?->airport?->iata_code }}</div>
-                                    <div class="text-[9px] text-base-content/60 truncate">{{ $ac->currentDiversionAirport?->city_fa ?? $ac->currentAirport?->airport?->city_fa }}</div>
+                                    <div class="text-[10px] text-base-content/70">مکان فعلی</div>
+                                    <div class="font-bold text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ $ac->currentDiversionAirport?->iata_code ?? $ac->currentAirport?->airport?->iata_code }}</bdi></div>
+                                    <div class="text-[9px] text-base-content/70 truncate">{{ $ac->currentDiversionAirport?->city_fa ?? $ac->currentAirport?->airport?->city_fa }}</div>
                                 </div>
                                 @if($isCargoAc)
                                     <div>
-                                        <div class="text-[10px] text-base-content/60">ظرفیت باری خالص</div>
-                                        <div class="font-black text-orange-700 dark:text-orange-400 tabular-nums-ltr">{{ number_format($ac->effectiveCargoCapacityKg()) }} kg</div>
+                                        <div class="text-[10px] text-base-content/70">ظرفیت باری خالص</div>
+                                        <div class="font-black text-orange-700 dark:text-orange-400 tabular-nums-ltr"><bdi dir="ltr">{{ number_format($ac->effectiveCargoCapacityKg()) }} kg</bdi></div>
                                     </div>
                                     <div>
-                                        <div class="text-[10px] text-base-content/60">Max Payload</div>
-                                        <div class="font-bold text-base-content tabular-nums-ltr">{{ number_format($plane->max_payload_kg) }} kg</div>
+                                        <div class="text-[10px] text-base-content/70">Max Payload</div>
+                                        <div class="font-bold text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ number_format($plane->max_payload_kg) }} kg</bdi></div>
                                     </div>
                                 @else
                                     <div>
-                                        <div class="text-[10px] text-base-content/60">صندلی E/B/V</div>
-                                        <div class="font-bold text-sky-700 dark:text-cyan-400 tabular-nums-ltr">{{ $ac->eco_seats }}/{{ $ac->biz_seats }}/{{ $ac->vip_seats }}</div>
+                                        <div class="text-[10px] text-base-content/70">صندلی E/B/V</div>
+                                        <div class="font-bold text-sky-700 dark:text-cyan-400 tabular-nums-ltr"><bdi dir="ltr">{{ $ac->eco_seats }}/{{ $ac->biz_seats }}/{{ $ac->vip_seats }}</bdi></div>
                                     </div>
                                     <div>
-                                        <div class="text-[10px] text-base-content/60">کل صندلی</div>
+                                        <div class="text-[10px] text-base-content/70">کل صندلی</div>
                                         <div class="font-bold text-base-content tabular-nums-ltr">{{ $ac->effectiveTotalSeats() }} نفر</div>
                                     </div>
                                 @endif
@@ -204,17 +222,17 @@
 
                             <!-- Real Aviation Specs Strip -->
                             <div class="grid grid-cols-2 gap-x-2 gap-y-1 bg-base-200/40 rounded-xl p-2 border border-base-300/50 text-[10.5px]">
-                                <div>باند T/O & LND: <strong class="tabular-nums-ltr">{{ number_format($plane->takeoff_runway_m) }}m / {{ number_format($plane->landing_runway_m) }}m</strong></div>
-                                <div>V-Rot / Mach: <strong class="tabular-nums-ltr">{{ $plane->v_rotate_kts }}kt / M{{ number_format((float) $plane->cruise_mach, 2) }}</strong></div>
-                                <div>سوخت / Payload: <strong class="tabular-nums-ltr">{{ number_format($plane->max_fuel_kg) }} / {{ number_format($plane->max_payload_kg) }}kg</strong></div>
-                                <div>کرو: <strong class="tabular-nums-ltr">{{ $plane->crew_pilots }}P+{{ $plane->crew_cabin }}C (${{ number_format($plane->crew_cost_per_hour) }}/h)</strong></div>
+                                <div>باند T/O & LND: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ number_format($plane->takeoff_runway_m) }}m / {{ number_format($plane->landing_runway_m) }}m</bdi></strong></div>
+                                <div>V-Rot / Mach: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ $plane->v_rotate_kts }}kt / M{{ number_format((float) $plane->cruise_mach, 2) }}</bdi></strong></div>
+                                <div>سوخت / Payload: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ number_format($plane->max_fuel_kg) }} / {{ number_format($plane->max_payload_kg) }}kg</bdi></strong></div>
+                                <div>کرو: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ $plane->crew_pilots }}P+{{ $plane->crew_cabin }}C (${{ number_format($plane->crew_cost_per_hour) }}/h)</bdi></strong></div>
                             </div>
 
                             <!-- FH + FC Maintenance & Check A / Check C Gauges -->
                             <div class="space-y-1.5">
                                 <div class="flex justify-between text-[11px]">
                                     <span class="text-base-content/80">سلامت فنی — <strong class="{{ $cond < 35 ? 'text-red-700 dark:text-rose-400' : ($cond < 70 ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400') }}">{{ $cond < 35 ? 'خطر نقص میان‌پرواز!' : ($cond < 70 ? 'نیاز به سرویس' : 'ایمن') }}</strong></span>
-                                    <span class="font-black text-base-content tabular-nums-ltr">{{ number_format($cond, 1) }}%</span>
+                                    <span class="font-black text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ number_format($cond, 1) }}%</bdi></span>
                                 </div>
                                 <progress class="progress {{ $condColor }} w-full h-2" value="{{ $cond }}" max="100"></progress>
 
@@ -222,27 +240,29 @@
                                     <div>
                                         <div class="flex justify-between tabular-nums-ltr">
                                             <span>Check A</span>
-                                            <span class="{{ $ac->needsCheckA() ? 'text-red-700 dark:text-rose-400 font-black' : '' }}">{{ number_format((float) $ac->fh_since_check_a, 0) }}/{{ $checkAInt }} FH</span>
+                                            <span class="{{ $ac->needsCheckA() ? 'text-red-700 dark:text-rose-400 font-black' : '' }}"><bdi dir="ltr">{{ number_format((float) $ac->fh_since_check_a, 0) }}/{{ $checkAInt }} FH</bdi></span>
                                         </div>
                                         <progress class="progress {{ $checkAPct >= 90 ? 'progress-error' : 'progress-info' }} w-full h-1" value="{{ $checkAPct }}" max="100"></progress>
                                     </div>
                                     <div>
                                         <div class="flex justify-between tabular-nums-ltr">
                                             <span>Check C</span>
-                                            <span class="{{ $ac->needsCheckC() ? 'text-red-700 dark:text-rose-400 font-black' : '' }}">{{ number_format((float) $ac->fh_since_check_c, 0) }}/{{ $checkCInt }} FH</span>
+                                            <span class="{{ $ac->needsCheckC() ? 'text-red-700 dark:text-rose-400 font-black' : '' }}"><bdi dir="ltr">{{ number_format((float) $ac->fh_since_check_c, 0) }}/{{ $checkCInt }} FH</bdi></span>
                                         </div>
                                         <progress class="progress {{ $checkCPct >= 90 ? 'progress-error' : 'progress-secondary' }} w-full h-1" value="{{ $checkCPct }}" max="100"></progress>
                                     </div>
                                 </div>
 
-                                <div class="text-[10px] text-base-content/65 flex items-center justify-between gap-2 flex-wrap">
-                                    <span class="tabular-nums-ltr">ساعات: <strong>{{ number_format($ac->total_flight_hours, 1) }} FH</strong> • سیکل: <strong>{{ number_format((int) $ac->total_flight_cycles) }} FC</strong></span>
+                                <div class="text-[10px] text-base-content/70 flex items-center justify-between gap-2 flex-wrap">
+                                    <span>ساعات: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ number_format($ac->total_flight_hours, 1) }} FH</bdi></strong> • سیکل: <strong class="tabular-nums-ltr"><bdi dir="ltr">{{ number_format((int) $ac->total_flight_cycles) }} FC</bdi></strong></span>
                                     @if($ac->operator_airline_id === $airline->id)
-                                        <div class="flex items-center gap-1">
-                                            <span>خودکار:</span>
-                                            <select aria-label="آستانه سرویس خودکار {{ $ac->callsign }}"
+                                        <div class="flex items-center gap-1.5">
+                                            <label for="auto_maint_{{ $ac->id }}" class="text-base-content/75 font-semibold">خودکار:</label>
+                                            <select id="auto_maint_{{ $ac->id }}"
+                                                    name="auto_maintenance_{{ $ac->id }}"
+                                                    aria-label="آستانه سرویس خودکار {{ $ac->callsign }}"
                                                     wire:change="updateAutoMaint({{ $ac->id }}, $event.target.value)"
-                                                    class="select select-bordered select-xs h-6 min-h-0 text-[10px] bg-base-100">
+                                                    class="select select-bordered select-xs min-h-[38px] text-[11px] bg-base-100">
                                                 @foreach([45, 55, 70, 80] as $pct)
                                                     <option value="{{ $pct }}" @selected((int) $ac->auto_maintenance_threshold === $pct)>زیر {{ $pct }}%</option>
                                                 @endforeach
@@ -257,28 +277,40 @@
                             <div class="space-y-2 pt-2.5 border-t border-base-300">
                                 <div class="flex flex-wrap gap-1.5">
                                     @if($ac->status->value === 'idle')
-                                        <button type="button" wire:click="openFerryModal({{ $ac->id }})" class="btn btn-xs btn-secondary font-bold min-h-[34px]">
+                                        <button type="button" wire:click="openFerryModal({{ $ac->id }})" class="btn btn-xs btn-secondary font-bold min-h-[38px]">
                                             انتقال خالی (Ferry)
                                         </button>
                                     @endif
                                     @if(in_array($ac->status->value, ['idle', 'scheduled', 'diverted_grounded'], true))
                                         <button type="button" wire:click="maintain({{ $ac->id }}, 'check_a')" wire:loading.attr="disabled" wire:target="maintain({{ $ac->id }}, 'check_a')"
-                                                class="btn btn-xs btn-outline btn-info min-h-[34px]">
-                                            Check A (+35%)
+                                                class="btn btn-xs btn-outline btn-info min-h-[38px]">
+                                            Check A (<bdi dir="ltr">+35%</bdi>)
                                         </button>
                                         <button type="button" wire:click="maintain({{ $ac->id }}, 'check_c')" wire:loading.attr="disabled" wire:target="maintain({{ $ac->id }}, 'check_c')"
-                                                class="btn btn-xs btn-outline btn-success min-h-[34px]">
-                                            Check C (100%)
+                                                class="btn btn-xs btn-outline btn-success min-h-[38px]">
+                                            Check C (<bdi dir="ltr">100%</bdi>)
                                         </button>
                                     @endif
                                     @if(! $isCargoAc && $plane->category->supportsCabinConfig() && $ac->status->value === 'idle')
-                                        <div class="dropdown dropdown-top dropdown-end">
-                                            <div tabindex="0" role="button" class="btn btn-xs btn-outline min-h-[34px]">تغییر کابین</div>
-                                            <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-xl z-40 w-52 p-1.5 shadow-xl border border-base-300 text-xs">
-                                                <li><button type="button" wire:click="retrofit({{ $ac->id }}, 'lcc')">تمام‌اکونومی (LCC)</button></li>
-                                                <li><button type="button" wire:click="retrofit({{ $ac->id }}, 'balanced')">متعادل (Standard)</button></li>
-                                                <li><button type="button" wire:click="retrofit({{ $ac->id }}, 'luxury')">لوکس و بیزنس (Premium)</button></li>
-                                                <li><button type="button" wire:click="retrofit({{ $ac->id }}, 'all_vip')" class="font-bold text-purple-700 dark:text-purple-400">👑 تمام VIP تجاری (All-VIP)</button></li>
+                                        <div x-data="{ cabinMenuOpen: false }" @click.outside="cabinMenuOpen = false" @keydown.escape.window="cabinMenuOpen = false" class="relative">
+                                            <button type="button"
+                                                    @click="cabinMenuOpen = !cabinMenuOpen"
+                                                    aria-haspopup="menu"
+                                                    :aria-expanded="cabinMenuOpen"
+                                                    class="btn btn-xs btn-outline min-h-[38px]">
+                                                تغییر کابین
+                                            </button>
+                                            <ul x-show="cabinMenuOpen" x-cloak role="menu"
+                                                class="menu bg-base-100 rounded-xl absolute bottom-full start-0 mb-1.5 z-40 w-52 max-w-[calc(100vw-3rem)] p-1.5 shadow-xl border border-base-300 text-xs">
+                                                <li role="none"><button type="button" role="menuitem" @click="cabinMenuOpen = false" wire:click="retrofit({{ $ac->id }}, 'lcc')" class="min-h-[38px]">تمام‌اکونومی (LCC)</button></li>
+                                                <li role="none"><button type="button" role="menuitem" @click="cabinMenuOpen = false" wire:click="retrofit({{ $ac->id }}, 'balanced')" class="min-h-[38px]">متعادل (Standard)</button></li>
+                                                <li role="none"><button type="button" role="menuitem" @click="cabinMenuOpen = false" wire:click="retrofit({{ $ac->id }}, 'luxury')" class="min-h-[38px]">لوکس و بیزنس (Premium)</button></li>
+                                                <li role="none">
+                                                    <button type="button" role="menuitem" @click="cabinMenuOpen = false" wire:click="retrofit({{ $ac->id }}, 'all_vip')" class="min-h-[38px] font-bold text-purple-700 dark:text-purple-400">
+                                                        <x-icon name="sparkles" class="w-3.5 h-3.5 shrink-0" />
+                                                        <span>تمام VIP تجاری (All-VIP)</span>
+                                                    </button>
+                                                </li>
                                             </ul>
                                         </div>
                                     @endif
@@ -291,22 +323,23 @@
                                             wire:confirm="هواپیمای {{ $ac->callsign }} با هزینه ${{ number_format($p2fEstCost) }} به هواپیمای باری خالص P2F ({{ number_format($plane->p2f_cargo_capacity_kg) }} kg) تبدیل شود؟ این عملیات دائمی است و صندلی‌ها حذف می‌شوند."
                                             wire:loading.attr="disabled"
                                             @disabled(! $isAtHome || $homeMroLevel < 2)
-                                            class="btn btn-xs btn-outline btn-accent btn-block font-bold min-h-[34px]">
+                                            class="btn btn-xs btn-outline btn-accent btn-block font-bold min-h-[38px] gap-1.5">
+                                        <x-icon name="box" class="w-3.5 h-3.5 shrink-0" />
                                         @if($homeMroLevel < 2)
-                                            🔧 تبدیل به باری P2F (نیاز به آشیانه MRO سطح ۲)
+                                            <span>تبدیل به باری P2F (نیاز به آشیانه MRO سطح ۲)</span>
                                         @elseif(! $isAtHome)
-                                            🔧 تبدیل به باری P2F (هواپیما باید در هاب خانگی باشد)
+                                            <span>تبدیل به باری P2F (هواپیما باید در هاب خانگی باشد)</span>
                                         @else
-                                            🔧 تبدیل به باری P2F (${{ number_format($p2fEstCost) }} ← {{ number_format($plane->p2f_cargo_capacity_kg) }} kg)
+                                            <span>تبدیل به باری P2F (<bdi dir="ltr" class="tabular-nums-ltr">${{ number_format($p2fEstCost) }}</bdi> ← <bdi dir="ltr" class="tabular-nums-ltr">{{ number_format($plane->p2f_cargo_capacity_kg) }} kg</bdi>)</span>
                                         @endif
                                     </button>
                                 @endif
 
                                 @if($ac->owner_airline_id === $airline->id && $ac->status->value === 'idle' && $ac->purchase_value > 0)
                                     <div class="flex flex-wrap gap-1.5">
-                                        <button type="button" wire:click="openSellModal({{ $ac->id }})" class="btn btn-xs btn-ghost border border-base-300 min-h-[34px]">آگهی فروش</button>
-                                        <button type="button" wire:click="openLeaseModal({{ $ac->id }})" class="btn btn-xs btn-ghost border border-base-300 min-h-[34px]">آگهی اجاره LRF</button>
-                                        <button type="button" wire:click="sellInstant({{ $ac->id }})" wire:confirm="فروش فوری به بازار با ۷۲٪ ارزش روز انجام شود؟" class="btn btn-xs btn-ghost text-red-700 dark:text-rose-400 min-h-[34px]">فروش فوری (۷۲٪)</button>
+                                        <button type="button" wire:click="openSellModal({{ $ac->id }})" class="btn btn-xs btn-ghost border border-base-300 min-h-[38px]">آگهی فروش</button>
+                                        <button type="button" wire:click="openLeaseModal({{ $ac->id }})" class="btn btn-xs btn-ghost border border-base-300 min-h-[38px]">آگهی اجاره LRF</button>
+                                        <button type="button" wire:click="sellInstant({{ $ac->id }})" wire:confirm="فروش فوری به بازار با ۷۲٪ ارزش روز انجام شود؟" class="btn btn-xs btn-ghost text-red-700 dark:text-rose-400 min-h-[38px]">فروش فوری (۷۲٪)</button>
                                     </div>
                                 @endif
                             </div>
@@ -316,7 +349,7 @@
                     </div>
                 </div>
             @empty
-                <div class="col-span-full text-center py-10 bg-base-100 rounded-2xl border border-base-300 text-sm text-base-content/65 space-y-3">
+                <div class="col-span-full text-center py-10 bg-base-100 rounded-2xl border border-base-300 text-sm text-base-content/70 space-y-3">
                     <p>هیچ هواپیمایی در ناوگان ندارید. از فروشگاه نو یا بازار کارکرده خرید یا اجاره کنید.</p>
                     <button type="button" wire:click="setTab('showroom')" class="btn btn-warning btn-sm text-slate-950 font-black">مشاهده فروشگاه هواپیماها</button>
                 </div>
@@ -338,7 +371,7 @@
                                 </div>
                                 <div class="min-w-0">
                                     <div class="font-bold text-xs text-base-content truncate">{{ $up->airplane->name }} ({{ $up->callsign }})</div>
-                                    <div class="text-[10px] text-base-content/65">فروشنده: {{ $up->ownerAirline->name }} • مکان: <strong class="tabular-nums-ltr">{{ $up->currentAirport?->airport?->iata_code }}</strong> • سلامت {{ round($up->condition) }}%</div>
+                                    <div class="text-[10px] text-base-content/70">فروشنده: {{ $up->ownerAirline->name }} • مکان: <strong class="tabular-nums-ltr">{{ $up->currentAirport?->airport?->iata_code }}</strong> • سلامت {{ round($up->condition) }}%</div>
                                     <div class="font-black text-xs text-amber-700 dark:text-amber-400 tabular-nums-ltr">${{ number_format($up->sale_price) }}</div>
                                 </div>
                             </div>
@@ -421,7 +454,7 @@
                         <option value="balanced">متعادل (Standard)</option>
                         <option value="lcc">تمام‌اکونومی (LCC)</option>
                         <option value="luxury">لوکس و بیزنس (Premium)</option>
-                        <option value="all_vip">👑 تمام VIP تجاری (All-VIP)</option>
+                        <option value="all_vip">تمام VIP تجاری (All-VIP)</option>
                     </select>
                 </div>
 
@@ -459,7 +492,7 @@
                             @endif
                         </div>
                         <button type="button" wire:click="toggleCompare({{ $ap->id }})"
-                                class="absolute top-2 left-2 btn btn-xs min-h-[32px] {{ $isCompared ? 'btn-warning text-slate-950 font-black' : 'bg-white/95 text-slate-800 border-slate-300 hover:bg-slate-100' }}">
+                                class="absolute top-2 left-2 btn btn-xs min-h-[36px] {{ $isCompared ? 'btn-warning text-slate-950 font-black' : 'bg-white/95 text-slate-800 border-slate-300 hover:bg-slate-100' }}">
                             {{ $isCompared ? '✓ در مقایسه' : '+ مقایسه' }}
                         </button>
                     </div>
@@ -469,64 +502,64 @@
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0">
                                     <div class="font-black text-sm text-base-content truncate">{{ $ap->name }}</div>
-                                    <div class="text-[11px] text-base-content/65">{{ $ap->manufacturer }} • {{ $ap->category->labelFa() }}</div>
+                                    <div class="text-[11px] text-base-content/70">{{ $ap->manufacturer }} • {{ $ap->category->labelFa() }}</div>
                                 </div>
                                 <div class="text-end shrink-0">
-                                    <div class="font-black text-sm text-amber-700 dark:text-amber-400 tabular-nums-ltr">${{ number_format($buyPrice) }}</div>
-                                    <div class="text-[10px] text-base-content/55">{{ $ap->is_used_market_only ? 'ارزش بازار کارکرده' : 'قیمت Net Market' }}</div>
+                                    <div class="font-black text-sm text-amber-700 dark:text-amber-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($buyPrice) }}</bdi></div>
+                                    <div class="text-[10px] text-base-content/70">{{ $ap->is_used_market_only ? 'ارزش بازار کارکرده' : 'قیمت Net Market' }}</div>
                                 </div>
                             </div>
 
                             <!-- Real-World Physical Specs Grid (ZERO belly cargo on passenger/private models!) -->
                             <div class="grid grid-cols-3 gap-1.5 text-center bg-base-200/70 rounded-xl p-2 border border-base-300/60">
-                                <div><div class="text-[9.5px] text-base-content/60">بُرد</div><div class="font-bold text-base-content tabular-nums-ltr">{{ number_format($ap->range_km) }} km</div></div>
-                                <div><div class="text-[9.5px] text-base-content/60">V-Rot / Mach</div><div class="font-bold text-base-content tabular-nums-ltr">{{ $ap->v_rotate_kts }}kt • M{{ number_format((float) $ap->cruise_mach, 2) }}</div></div>
-                                <div><div class="text-[9.5px] text-base-content/60">مصرف سوخت</div><div class="font-bold text-base-content tabular-nums-ltr">{{ $ap->fuel_burn_kg_per_km }} kg/km</div></div>
+                                <div><div class="text-[9.5px] text-base-content/70">بُرد</div><div class="font-bold text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ number_format($ap->range_km) }} km</bdi></div></div>
+                                <div><div class="text-[9.5px] text-base-content/70">V-Rot / Mach</div><div class="font-bold text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ $ap->v_rotate_kts }}kt • M{{ number_format((float) $ap->cruise_mach, 2) }}</bdi></div></div>
+                                <div><div class="text-[9.5px] text-base-content/70">مصرف سوخت</div><div class="font-bold text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ $ap->fuel_burn_kg_per_km }} kg/km</bdi></div></div>
                                 @if($isCargoModel)
-                                    <div><div class="text-[9.5px] text-base-content/60">ظرفیت باری</div><div class="font-black text-orange-700 dark:text-orange-400 tabular-nums-ltr">{{ number_format($ap->effectiveCargoKg()) }} kg</div></div>
+                                    <div><div class="text-[9.5px] text-base-content/70">ظرفیت باری</div><div class="font-black text-orange-700 dark:text-orange-400 tabular-nums-ltr"><bdi dir="ltr">{{ number_format($ap->effectiveCargoKg()) }} kg</bdi></div></div>
                                 @else
-                                    <div><div class="text-[9.5px] text-base-content/60">صندلی (سقف)</div><div class="font-black text-sky-700 dark:text-cyan-400 tabular-nums-ltr">{{ $ap->base_seats }} ({{ $ap->max_exit_seats }})</div></div>
+                                    <div><div class="text-[9.5px] text-base-content/70">صندلی (سقف)</div><div class="font-black text-sky-700 dark:text-cyan-400 tabular-nums-ltr"><bdi dir="ltr">{{ $ap->base_seats }} ({{ $ap->max_exit_seats }})</bdi></div></div>
                                 @endif
-                                <div><div class="text-[9.5px] text-base-content/60">باند T/O & LND</div><div class="font-bold text-base-content tabular-nums-ltr">{{ number_format($ap->takeoff_runway_m) }}/{{ number_format($ap->landing_runway_m) }}m</div></div>
-                                <div><div class="text-[9.5px] text-base-content/60">کرو و هزینه</div><div class="font-bold text-base-content tabular-nums-ltr">{{ $ap->crew_pilots }}+{{ $ap->crew_cabin }} • ${{ number_format($ap->crew_cost_per_hour) }}/h</div></div>
+                                <div><div class="text-[9.5px] text-base-content/70">باند T/O & LND</div><div class="font-bold text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ number_format($ap->takeoff_runway_m) }}/{{ number_format($ap->landing_runway_m) }}m</bdi></div></div>
+                                <div><div class="text-[9.5px] text-base-content/70">کرو و هزینه</div><div class="font-bold text-base-content tabular-nums-ltr"><bdi dir="ltr">{{ $ap->crew_pilots }}+{{ $ap->crew_cabin }} • ${{ number_format($ap->crew_cost_per_hour) }}/h</bdi></div></div>
                             </div>
 
-                            <div class="flex items-center justify-between text-[10px] text-base-content/70 px-1 tabular-nums-ltr">
-                                <span>Max Payload: <strong>{{ number_format($ap->max_payload_kg) }} kg</strong></span>
-                                <span>Max Fuel: <strong>{{ number_format($ap->max_fuel_kg) }} kg</strong></span>
+                            <div class="flex items-center justify-between text-[10px] text-base-content/75 px-1 tabular-nums-ltr">
+                                <span>Max Payload: <strong><bdi dir="ltr">{{ number_format($ap->max_payload_kg) }} kg</bdi></strong></span>
+                                <span>Max Fuel: <strong><bdi dir="ltr">{{ number_format($ap->max_fuel_kg) }} kg</bdi></strong></span>
                             </div>
 
                             <!-- Real LRF Dry & Wet Lease Calculator -->
                             @if(! $ap->is_used_market_only)
                                 <div class="rounded-xl bg-base-200/50 border border-base-300/70 p-2 space-y-1 text-[10.5px]">
-                                    <div class="flex items-center justify-between">
-                                        <span class="font-bold text-base-content/80">Dry Lease (0.85%/mo):</span>
-                                        <span class="tabular-nums-ltr font-bold">${{ number_format($dryTerms['monthly_rate']) }}/mo • ${{ number_format($dryTerms['hourly_rate']) }}/h</span>
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="font-bold text-base-content/80">Dry Lease (<bdi dir="ltr" class="tabular-nums-ltr">0.85%/mo</bdi>):</span>
+                                        <span class="tabular-nums-ltr font-bold"><bdi dir="ltr">${{ number_format($dryTerms['monthly_rate']) }}/mo • ${{ number_format($dryTerms['hourly_rate']) }}/h</bdi></span>
                                     </div>
-                                    <div class="flex items-center justify-between">
-                                        <span class="font-bold text-sky-700 dark:text-cyan-400">Wet/ACMI (1.35%/mo):</span>
-                                        <span class="tabular-nums-ltr font-bold text-sky-700 dark:text-cyan-400">${{ number_format($wetTerms['monthly_rate']) }}/mo • ${{ number_format($wetTerms['hourly_rate']) }}/h</span>
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="font-bold text-sky-700 dark:text-cyan-400">Wet/ACMI (<bdi dir="ltr" class="tabular-nums-ltr">1.35%/mo</bdi>):</span>
+                                        <span class="tabular-nums-ltr font-bold text-sky-700 dark:text-cyan-400"><bdi dir="ltr">${{ number_format($wetTerms['monthly_rate']) }}/mo • ${{ number_format($wetTerms['hourly_rate']) }}/h</bdi></span>
                                     </div>
-                                    <div class="text-[9.5px] text-base-content/60">ودیعه ۲ ماهه قابل بازگشت • Wet Lease شامل پوشش کرو، بیمه و تعمیرات</div>
+                                    <div class="text-[9.5px] text-base-content/70">ودیعه ۲ ماهه قابل بازگشت • Wet Lease شامل پوشش کرو، بیمه و تعمیرات</div>
                                 </div>
                             @endif
                         </div>
 
                         <div class="space-y-1.5 pt-2.5 border-t border-base-300">
                             <button type="button" wire:click="buyFromCatalog({{ $ap->id }})" wire:loading.attr="disabled" wire:target="buyFromCatalog({{ $ap->id }})"
-                                    class="btn btn-warning btn-sm btn-block text-slate-950 font-black min-h-[38px]">
-                                <span wire:loading.remove wire:target="buyFromCatalog({{ $ap->id }})">خرید نقدی (${{ number_format($buyPrice) }})</span>
+                                    class="btn btn-warning btn-sm btn-block text-slate-950 font-black min-h-[40px]">
+                                <span wire:loading.remove wire:target="buyFromCatalog({{ $ap->id }})">خرید نقدی (<bdi dir="ltr" class="tabular-nums-ltr">${{ number_format($buyPrice) }}</bdi>)</span>
                                 <span wire:loading wire:target="buyFromCatalog({{ $ap->id }})" class="loading loading-spinner loading-xs"></span>
                             </button>
                             @if(! $ap->is_used_market_only)
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <button type="button" wire:click="leaseFromMarket({{ $ap->id }}, 'dry')" wire:loading.attr="disabled"
-                                            class="btn btn-outline btn-xs min-h-[34px] text-[10.5px]">
-                                        اجاره Dry (ودیعه ${{ number_format($dryTerms['deposit_amount']) }})
+                                            class="btn btn-outline btn-xs min-h-[38px] text-[10.5px]">
+                                        اجاره Dry (ودیعه <bdi dir="ltr" class="tabular-nums-ltr">${{ number_format($dryTerms['deposit_amount']) }}</bdi>)
                                     </button>
                                     <button type="button" wire:click="leaseFromMarket({{ $ap->id }}, 'wet')" wire:loading.attr="disabled"
-                                            class="btn btn-outline btn-info btn-xs min-h-[34px] text-[10.5px]">
-                                        اجاره Wet (ودیعه ${{ number_format($wetTerms['deposit_amount']) }})
+                                            class="btn btn-outline btn-info btn-xs min-h-[38px] text-[10.5px]">
+                                        اجاره Wet (ودیعه <bdi dir="ltr" class="tabular-nums-ltr">${{ number_format($wetTerms['deposit_amount']) }}</bdi>)
                                     </button>
                                 </div>
                             @endif
@@ -573,7 +606,7 @@
                         @endif
                     </div>
                 @empty
-                    <div class="text-xs text-base-content/65 py-6 text-center bg-base-200/40 rounded-xl">
+                    <div class="text-xs text-base-content/70 py-6 text-center bg-base-200/40 rounded-xl">
                         آگهی اجاره بازیکنان در حال حاضر خالی است. از تب «فروشگاه نو» می‌توانید مستقیم اجاره Dry یا Wet بگیرید.
                     </div>
                 @endforelse
@@ -589,12 +622,12 @@
                                 نقش: <strong>{{ $al->lessor_airline_id === $airline->id ? 'موجر (درآمد)' : 'مستأجر (پرداخت)' }}</strong>
                                 • {{ $al->lease_type->labelFa() }}
                             </div>
-                            <div class="text-[10px] text-base-content/60">ودیعه قابل بازگشت: <strong class="tabular-nums-ltr">${{ number_format($al->deposit_amount) }}</strong>{{ $al->lease_type->value === 'wet' ? ' • تعهد کرو/تعمیرات با موجر' : '' }}</div>
+                            <div class="text-[10px] text-base-content/70">ودیعه قابل بازگشت: <strong class="tabular-nums-ltr">${{ number_format($al->deposit_amount) }}</strong>{{ $al->lease_type->value === 'wet' ? ' • تعهد کرو/تعمیرات با موجر' : '' }}</div>
                         </div>
                         <div class="text-end tabular-nums-ltr font-black text-amber-700 dark:text-amber-400 shrink-0">${{ number_format($al->hourly_rate) }}/h</div>
                     </div>
                 @empty
-                    <div class="text-xs text-base-content/65 py-6 text-center bg-base-200/40 rounded-xl">قرارداد اجاره فعالی ندارید.</div>
+                    <div class="text-xs text-base-content/70 py-6 text-center bg-base-200/40 rounded-xl">قرارداد اجاره فعالی ندارید.</div>
                 @endforelse
             </div>
         </div>
@@ -602,12 +635,13 @@
 
     <!-- Accessible Sell / Offer Lease / Ferry Modal -->
     @if($actionAircraftId)
-        <div class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
+        <div class="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
              role="dialog" aria-modal="true" aria-labelledby="fleet-modal-title"
              x-data
+             x-init="$nextTick(() => $refs.fleetModalCard?.focus())"
              x-on:keydown.escape.window="$wire.closeActionModal()"
              wire:click.self="closeActionModal">
-            <div class="bg-base-100 text-base-content border border-base-300 rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4 shadow-2xl">
+            <div x-ref="fleetModalCard" tabindex="-1" class="bg-base-100 text-base-content border border-base-300 rounded-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4 shadow-2xl focus:outline-none">
                 <div class="flex items-center justify-between gap-2">
                     <h3 id="fleet-modal-title" class="font-black text-base text-base-content">
                         {{ $actionMode === 'ferry' ? 'اعزام پرواز انتقال خالی (Ferry Flight)' : ($actionMode === 'sell' ? 'آگهی فروش در بازار دست‌دوم' : 'آگهی اجاره LRF هواپیما به رقبا') }}

@@ -1,14 +1,28 @@
+@php
+    $wrapBidiLtr = static fn (?string $text): string => preg_replace(
+        '/(\$?[A-Za-z0-9][A-Za-z0-9.,\/-]*(?:\s+\$?[A-Za-z0-9][A-Za-z0-9.,\/-]*)*)/u',
+        '<bdi dir="ltr">$1</bdi>',
+        e((string) $text)
+    ) ?? e((string) $text);
+
+    $wrapOptionBidiLtr = static fn (?string $text): string => preg_replace(
+        '/(\$?[A-Za-z0-9][A-Za-z0-9.,\/-]*(?:\s+\$?[A-Za-z0-9][A-Za-z0-9.,\/-]*)*)/u',
+        "\u{2066}$1\u{2069}",
+        (string) $text
+    ) ?? (string) $text;
+@endphp
+
 <div class="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
     <!-- Hero Header -->
     <div class="rounded-2xl bg-gradient-to-l from-base-100 via-base-100 to-sky-500/15 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/50 border border-base-300 dark:border-sky-400/30 p-5 sm:p-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-md">
         <div class="space-y-1.5">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 text-sky-700 dark:text-cyan-400 text-xs font-black">
-                <x-icon name="radar" class="w-4 h-4" />
-                <span>حالت تک‌نفره (Singleplayer) — هوش مصنوعی ۱۰۰٪ آفلاین، اقتصاد واقعی هوانوردی</span>
+                <x-icon name="radar" class="w-4 h-4 shrink-0" />
+                <span>حالت تک‌نفره (<bdi dir="ltr">Singleplayer</bdi>) — هوش مصنوعی ۱۰۰٪ آفلاین، اقتصاد واقعی هوانوردی</span>
             </div>
             <h1 class="text-xl sm:text-2xl font-black text-base-content">رقابت با مدیرعامل‌های هوش مصنوعی (۱ تا {{ $maxAi }} رقیب)</h1>
             <p class="text-xs sm:text-sm text-base-content/75 leading-relaxed max-w-3xl">
-                سرمایه واقعی هوانوردی ($30M–$150M)، تفکیک کامل مسافری/VIP از باری (CARGO)، فیزیک پرواز و رادار ۶۰fps، و انتخاب سرعت شبیه‌سازی از <strong>1x واقعی تا 240x</strong>.
+                سرمایه واقعی هوانوردی (<bdi dir="ltr">$30M–$150M</bdi>)، تفکیک کامل مسافری/VIP از باری (<bdi dir="ltr">CARGO</bdi>)، فیزیک پرواز و رادار <bdi dir="ltr">60fps</bdi>، و انتخاب سرعت شبیه‌سازی از <strong><bdi dir="ltr">1x</bdi> واقعی تا <bdi dir="ltr">240x</bdi></strong>.
             </p>
         </div>
 
@@ -40,7 +54,7 @@
                             <span class="badge badge-sm font-black tabular-nums-ltr {{ $selectedAirportId === $ap->id ? 'badge-warning text-slate-950' : 'badge-ghost' }}">{{ $ap->iata_code }}</span>
                         </div>
                         <div class="font-black text-xs sm:text-sm text-base-content mt-2 truncate">{{ $ap->country_fa }}</div>
-                        <div class="text-[11px] text-base-content/70 truncate">{{ $ap->city_fa }} • باند {{ number_format((int) $ap->runway_length_m) }}m</div>
+                        <div class="text-[11px] text-base-content/70 truncate">{{ $ap->city_fa }} • باند <bdi dir="ltr" class="tabular-nums-ltr">{{ number_format((int) $ap->runway_length_m) }}m</bdi></div>
                     </button>
                 @endforeach
             </div>
@@ -72,14 +86,14 @@
                 <div>
                     <div class="flex items-center justify-between mb-1.5">
                         <label for="sp_ai_count" class="form-label mb-0">تعداد رقبای هوش مصنوعی در نقشه</label>
-                        <span class="badge badge-warning text-slate-950 font-black tabular-nums-ltr">{{ $aiCount }} رقیب AI</span>
+                        <span class="badge badge-warning text-slate-950 font-black"><bdi dir="ltr" class="tabular-nums-ltr">{{ $aiCount }}</bdi> رقیب <bdi dir="ltr">AI</bdi></span>
                     </div>
-                    <input wire:model.live="aiCount" id="sp_ai_count" type="range" min="1" max="{{ $maxAi }}" class="range range-warning range-sm w-full" />
-                    <div class="flex justify-between text-[10px] text-base-content/60 px-1 mt-1 tabular-nums-ltr">
-                        <span>1 (دوئل)</span>
-                        <span>5 (متعادل)</span>
-                        <span>10 (شلوغ)</span>
-                        <span>{{ $maxAi }} (کل جهان)</span>
+                    <input wire:model.live="aiCount" id="sp_ai_count" type="range" dir="ltr" min="1" max="{{ $maxAi }}" class="range range-warning range-sm w-full" />
+                    <div dir="ltr" class="flex justify-between text-[11px] text-base-content/70 px-1 mt-1 tabular-nums-ltr">
+                        <span><bdi dir="ltr">1</bdi> (دوئل)</span>
+                        <span><bdi dir="ltr">5</bdi> (متعادل)</span>
+                        <span><bdi dir="ltr">10</bdi> (شلوغ)</span>
+                        <span><bdi dir="ltr">{{ $maxAi }}</bdi> (کل جهان)</span>
                     </div>
                     <x-input-error :messages="$errors->get('aiCount')" />
                 </div>
@@ -95,7 +109,7 @@
                             >
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="font-black text-xs text-base-content">{{ $diff->labelFa() }}</span>
-                                    <span class="badge badge-xs {{ $diff->badgeClass() }} font-bold">ELO {{ $diff->eloRange()[0] }}–{{ $diff->eloRange()[1] }}</span>
+                                    <span class="badge badge-xs {{ $diff->badgeClass() }} font-bold"><bdi dir="ltr" class="tabular-nums-ltr">ELO {{ $diff->eloRange()[0] }}–{{ $diff->eloRange()[1] }}</bdi></span>
                                 </div>
                                 <p class="text-[11px] text-base-content/70 mt-1 leading-relaxed">{{ $diff->descriptionFa() }}</p>
                             </button>
@@ -122,9 +136,9 @@
             <!-- Match Duration & Simulation Speed (1x..240x) -->
             <div class="lg:col-span-5 bg-base-100 rounded-2xl border border-base-300 p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-4">
                 <div class="space-y-4">
-                    <h2 class="font-black text-base text-base-content">۳. مدت‌زمان مسابقه و سرعت شبیه‌سازی (1x تا 240x)</h2>
+                    <h2 class="font-black text-base text-base-content">۳. مدت‌زمان مسابقه و سرعت شبیه‌سازی (<bdi dir="ltr">1x</bdi> تا <bdi dir="ltr">240x</bdi>)</h2>
                     <p class="text-xs text-base-content/70 leading-relaxed">
-                        زمان‌های هوانوردی واقعی است و می‌توانید در هر لحظه از بازی سرعت را بین <strong>1x واقعی تا 240x</strong> تغییر دهید یا بازی را متوقف (Pause) کنید.
+                        زمان‌های هوانوردی واقعی است و می‌توانید در هر لحظه از بازی سرعت را بین <strong><bdi dir="ltr">1x</bdi> واقعی تا <bdi dir="ltr">240x</bdi></strong> تغییر دهید یا بازی را متوقف (<bdi dir="ltr">Pause</bdi>) کنید.
                     </p>
 
                     <div class="space-y-1.5">
@@ -138,9 +152,9 @@
                                 <button
                                     type="button"
                                     wire:click="setInitialSpeed({{ $optM }})"
-                                    class="btn btn-sm min-h-[38px] tabular-nums-ltr {{ $activeSpd ? 'btn-info font-black' : 'btn-outline border-base-300 font-bold' }}"
+                                    class="btn btn-sm min-h-[44px] {{ $activeSpd ? 'btn-info font-black' : 'btn-outline border-base-300 font-bold' }}"
                                 >
-                                    {{ $opt['label'] }}
+                                    {!! $wrapBidiLtr($opt['label']) !!}
                                 </button>
                             @endforeach
                         </div>
@@ -154,7 +168,7 @@
                                 <button
                                     type="button"
                                     wire:click="setDuration({{ $mins }})"
-                                    class="btn btn-sm min-h-[40px] font-bold {{ (int) $durationMinutes === $mins ? 'btn-warning text-slate-950 font-black' : 'btn-outline border-base-300' }}"
+                                    class="btn btn-sm min-h-[44px] font-bold {{ (int) $durationMinutes === $mins ? 'btn-warning text-slate-950 font-black' : 'btn-outline border-base-300' }}"
                                 >
                                     {{ $mins }} دقیقه
                                 </button>
@@ -171,8 +185,8 @@
                 </div>
 
                 <div class="p-3.5 rounded-xl bg-base-200/80 border border-base-300 text-xs space-y-1.5 text-base-content/75">
-                    <div class="font-black text-base-content">۵ پرسونای تفکیک‌شده AI در بازی:</div>
-                    <p>• <strong>کوسه LCC</strong> (مسافری ارزان)، <strong>برند VIP</strong> (لوکس و جت VIP)، <strong>سلطان بار</strong> (خالص CARGO و P2F)، <strong>استاد هاب</strong> (اتحاد و ترانزیت) و <strong>دیپلمات تاجر</strong> (تنظیم تعرفه و مذاکره).</p>
+                    <div class="font-black text-base-content">۵ پرسونای تفکیک‌شده <bdi dir="ltr">AI</bdi> در بازی:</div>
+                    <p>• <strong>کوسه <bdi dir="ltr">LCC</bdi></strong> (مسافری ارزان)، <strong>برند <bdi dir="ltr">VIP</bdi></strong> (لوکس و جت <bdi dir="ltr">VIP</bdi>)، <strong>سلطان بار</strong> (خالص <bdi dir="ltr">CARGO</bdi> و <bdi dir="ltr">P2F</bdi>)، <strong>استاد هاب</strong> (اتحاد و ترانزیت) و <strong>دیپلمات تاجر</strong> (تنظیم تعرفه و مذاکره).</p>
                 </div>
             </div>
         </div>
@@ -180,9 +194,9 @@
         <!-- Step 4: Real-World Starting Capital Presets ($30M / $55M / $100M / $150M + Custom) -->
         <div class="bg-base-100 rounded-2xl border border-base-300 p-4 sm:p-5 shadow-sm space-y-4">
             <div class="flex items-center justify-between flex-wrap gap-2">
-                <h2 class="font-black text-base text-base-content">۴. سرمایه و ناوگان شروع واقعی ($30M تا $150M — کاملاً متقارن)</h2>
+                <h2 class="font-black text-base text-base-content">۴. سرمایه و ناوگان شروع واقعی (<bdi dir="ltr">$30M</bdi> تا <bdi dir="ltr">$150M</bdi> — کاملاً متقارن)</h2>
                 <button type="button" wire:click="$set('startPreset', 'custom')"
-                        class="btn btn-xs {{ $startPreset === 'custom' ? 'btn-info font-black' : 'btn-outline border-base-300' }} min-h-[34px]">
+                        class="btn btn-xs {{ $startPreset === 'custom' ? 'btn-info font-black' : 'btn-outline border-base-300' }} min-h-[40px] px-3">
                     تنظیم سفارشی کامل
                 </button>
             </div>
@@ -196,11 +210,11 @@
                     >
                         <div class="flex items-center justify-between gap-2">
                             <span class="font-black text-sm text-base-content">{{ $p['label_fa'] }}</span>
-                            <span class="font-black text-xs text-emerald-700 dark:text-emerald-400 tabular-nums-ltr">${{ number_format($p['starting_cash']) }}</span>
+                            <span class="font-black text-xs text-emerald-700 dark:text-emerald-400 tabular-nums-ltr"><bdi dir="ltr">${{ number_format($p['starting_cash']) }}</bdi></span>
                         </div>
-                        <p class="text-[11px] text-base-content/70 leading-relaxed">{{ $p['desc_fa'] }}</p>
-                        <div class="text-[10px] font-bold text-amber-700 dark:text-amber-400 pt-1">
-                            فرودگاه سطح {{ $p['airport_level'] }} • {{ $fleetProfiles[$p['fleet_profile']]['label_fa'] ?? '' }}
+                        <p class="text-[11px] text-base-content/75 leading-relaxed">{!! $wrapBidiLtr($p['desc_fa'] ?? '') !!}</p>
+                        <div class="text-[11px] font-bold text-amber-700 dark:text-amber-400 pt-1 leading-relaxed">
+                            فرودگاه سطح {{ $p['airport_level'] }} • {!! $wrapBidiLtr($fleetProfiles[$p['fleet_profile']]['label_fa'] ?? '') !!}
                         </div>
                     </button>
                 @endforeach
@@ -209,7 +223,7 @@
             @if($startPreset === 'custom')
                 <div class="grid sm:grid-cols-3 gap-4 p-4 rounded-xl bg-base-200/70 border border-info/40">
                     <div>
-                        <label for="sp_custom_cash" class="form-label">سرمایه اولیه (<span class="tabular-nums-ltr">$5,000,000</span> تا <span class="tabular-nums-ltr">$500,000,000</span>)</label>
+                        <label for="sp_custom_cash" class="form-label">سرمایه اولیه (<bdi dir="ltr" class="tabular-nums-ltr">$5,000,000</bdi> تا <bdi dir="ltr" class="tabular-nums-ltr">$500,000,000</bdi>)</label>
                         <input wire:model="customCash" id="sp_custom_cash" type="number" min="5000000" max="500000000" step="5000000"
                                class="input input-bordered w-full bg-base-100 min-h-[44px]" dir="ltr" />
                         <x-input-error :messages="$errors->get('customCash')" />
@@ -218,7 +232,7 @@
                         <label for="sp_custom_fleet" class="form-label">ناوگان شروع</label>
                         <select wire:model="customFleetProfile" id="sp_custom_fleet" class="select select-bordered w-full bg-base-100 min-h-[44px]">
                             @foreach($fleetProfiles as $fKey => $fp)
-                                <option value="{{ $fKey }}">{{ $fp['label_fa'] }}</option>
+                                <option value="{{ $fKey }}">{{ $wrapOptionBidiLtr($fp['label_fa']) }}</option>
                             @endforeach
                         </select>
                         <x-input-error :messages="$errors->get('customFleetProfile')" />

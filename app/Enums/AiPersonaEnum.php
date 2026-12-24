@@ -119,15 +119,19 @@ enum AiPersonaEnum: string
 
     /**
      * Real-world 4-module airport upgrade priority order (matches config/game.php airport_modules).
+     * When CARGO_BARON owns a P2F-convertible passenger aircraft and MRO < L2, prioritizes mro_hangar
+     * ahead of L3+ terminal/runway upgrades so P2F conversion actually unlocks and executes!
      *
      * @return array<int, string>
      */
-    public function airportUpgradeOrder(): array
+    public function airportUpgradeOrder(bool $prioritizeP2fMro = false): array
     {
         return match ($this) {
             self::LCC_SHARK => ['runway_atc', 'passenger_terminal', 'mro_hangar', 'cargo_terminal'],
             self::LUXURY_FLAGSHIP => ['passenger_terminal', 'runway_atc', 'mro_hangar', 'cargo_terminal'],
-            self::CARGO_BARON => ['cargo_terminal', 'runway_atc', 'mro_hangar', 'passenger_terminal'],
+            self::CARGO_BARON => $prioritizeP2fMro
+                ? ['mro_hangar', 'cargo_terminal', 'runway_atc', 'passenger_terminal']
+                : ['cargo_terminal', 'mro_hangar', 'runway_atc', 'passenger_terminal'],
             self::HUB_MASTER => ['runway_atc', 'passenger_terminal', 'cargo_terminal', 'mro_hangar'],
             self::SHREWD_DIPLOMAT => ['runway_atc', 'mro_hangar', 'passenger_terminal', 'cargo_terminal'],
         };
